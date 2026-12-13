@@ -12,28 +12,28 @@ use windows::Win32::Graphics::Gdi::{
     MonitorFromPoint, ReleaseDC, SelectObject, TEXTMETRICW,
 };
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
-use windows::Win32::System::Threading::{AttachThreadInput, GetCurrentThreadId};
 use windows::Win32::UI::Controls::{
     ICC_STANDARD_CLASSES, INITCOMMONCONTROLSEX, InitCommonControlsEx,
 };
 use windows::Win32::UI::HiDpi::{
     AdjustWindowRectExForDpi, GetDpiForWindow, SystemParametersInfoForDpi,
 };
+use windows::Win32::UI::Input::Ime::{HIMC, IACE_CHILDREN, ImmAssociateContextEx};
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     GetFocus, GetKeyState, SetFocus, VK_CONTROL, VK_LEFT, VK_MENU, VK_NUMPAD1, VK_NUMPAD9, VK_RIGHT,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    BS_DEFPUSHBUTTON, BS_PUSHBUTTON, BringWindowToTop, CREATESTRUCTW, CS_HREDRAW, CS_VREDRAW,
-    CreateWindowExW, DC_HASDEFID, DM_GETDEFID, DefWindowProcW, DestroyWindow, DispatchMessageW,
-    GWLP_USERDATA, GetCursorPos, GetForegroundWindow, GetMessageW, GetWindowLongPtrW,
-    GetWindowThreadProcessId, HMENU, HWND_NOTOPMOST, HWND_TOPMOST, IDC_ARROW, IsDialogMessageW,
-    LB_ADDSTRING, LB_GETCURSEL, LB_RESETCONTENT, LB_SETCURSEL, LB_SETITEMHEIGHT, LBN_DBLCLK,
-    LBS_NOINTEGRALHEIGHT, LBS_NOTIFY, LoadCursorW, MSG, MoveWindow, NONCLIENTMETRICSW,
-    PostQuitMessage, RegisterClassExW, SPI_GETNONCLIENTMETRICS, SW_SHOW, SWP_NOACTIVATE,
-    SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SendMessageW, SetForegroundWindow, SetWindowLongPtrW,
-    SetWindowPos, ShowWindow, TranslateMessage, WA_INACTIVE, WINDOW_EX_STYLE, WINDOW_STYLE,
-    WM_ACTIVATE, WM_CLOSE, WM_COMMAND, WM_DESTROY, WM_DPICHANGED, WM_KEYDOWN, WM_NCCREATE,
-    WM_SETFONT, WNDCLASSEXW, WS_CAPTION, WS_CHILD, WS_CLIPCHILDREN, WS_EX_CLIENTEDGE,
+    BS_DEFPUSHBUTTON, BS_PUSHBUTTON, CREATESTRUCTW, CS_HREDRAW, CS_VREDRAW, CreateWindowExW,
+    DC_HASDEFID, DM_GETDEFID, DefWindowProcW, DestroyWindow, DispatchMessageW, GWLP_USERDATA,
+    GetCursorPos, GetMessageW, GetWindowLongPtrW, HMENU, HWND_NOTOPMOST, HWND_TOPMOST, IDC_ARROW,
+    IsDialogMessageW, IsIconic, IsWindowVisible, LB_ADDSTRING, LB_GETCURSEL, LB_RESETCONTENT,
+    LB_SETCURSEL, LB_SETITEMHEIGHT, LBN_DBLCLK, LBN_SETFOCUS, LBS_NOINTEGRALHEIGHT, LBS_NOTIFY,
+    LoadCursorW, MSG, MoveWindow, NONCLIENTMETRICSW, PostQuitMessage, RegisterClassExW,
+    SPI_GETNONCLIENTMETRICS, SW_RESTORE, SW_SHOWNORMAL, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
+    SWP_NOZORDER, SendMessageW, SetWindowLongPtrW, SetWindowPos, SetWindowTextW, ShowWindow,
+    TranslateMessage, UIS_CLEAR, UISF_HIDEFOCUS, WA_INACTIVE, WINDOW_EX_STYLE, WINDOW_STYLE,
+    WM_ACTIVATE, WM_CHANGEUISTATE, WM_CLOSE, WM_COMMAND, WM_DESTROY, WM_DPICHANGED, WM_KEYDOWN,
+    WM_NCCREATE, WM_SETFONT, WNDCLASSEXW, WS_CAPTION, WS_CHILD, WS_CLIPCHILDREN, WS_EX_CLIENTEDGE,
     WS_EX_CONTROLPARENT, WS_EX_TOPMOST, WS_OVERLAPPED, WS_SYSMENU, WS_TABSTOP, WS_VISIBLE,
     WS_VSCROLL,
 };
@@ -41,7 +41,7 @@ use windows::core::{HSTRING, PCWSTR, w};
 
 use super::console;
 use super::inventory;
-use super::open::{self, Request};
+use super::open::{self, Request, force_foreground};
 use super::reg;
 use super::vdesk::{Com, Vdm};
 use crate::browser::Browser;
@@ -67,6 +67,9 @@ const SS_ENDELLIPSIS: u32 = 0x4000;
 const STYLE: WINDOW_STYLE =
     WINDOW_STYLE(WS_OVERLAPPED.0 | WS_CAPTION.0 | WS_SYSMENU.0 | WS_CLIPCHILDREN.0);
 const EX_STYLE: WINDOW_EX_STYLE = WINDOW_EX_STYLE(WS_EX_TOPMOST.0 | WS_EX_CONTROLPARENT.0);
+
+const HEAD_BROWSER: &str = "開くブラウザ";
+const HEAD_DESKTOP: &str = "開く desktop";
 
 const HINT: &str = "↑↓ 選ぶ　Tab・←→ 列を移る　数字 その番号の行を選ぶ　Enter 開く　Esc やめる";
 
@@ -301,25 +304,6 @@ fn place_at_cursor(hwnd: HWND, width: i32, height: i32) {
     }
 }
 
-/// 窓を手前に出す。通らなければ、手前の窓の thread とつないで出し直す。
-fn force_foreground(hwnd: HWND) {
-    // SAFETY: 自分の窓を前に出すだけ。つないだ入力は必ず外す。
-    unsafe {
-        if SetForegroundWindow(hwnd).as_bool() && GetForegroundWindow() == hwnd {
-            return;
-        }
-        let foreground = GetForegroundWindow();
-        let their = GetWindowThreadProcessId(foreground, None);
-        let ours = GetCurrentThreadId();
-        if their != 0 && their != ours {
-            let _ = AttachThreadInput(ours, their, true);
-            let _ = BringWindowToTop(hwnd);
-            let _ = SetForegroundWindow(hwnd);
-            let _ = AttachThreadInput(ours, their, false);
-        }
-    }
-}
-
 fn create_child(
     parent: HWND,
     instance: HINSTANCE,
@@ -406,7 +390,7 @@ fn create_window(app: &App) -> windows::core::Result<HWND> {
                 hwnd,
                 instance,
                 w!("STATIC"),
-                "開くブラウザ",
+                HEAD_BROWSER,
                 label_style,
                 none,
                 ID_HEAD_BROWSER,
@@ -415,7 +399,7 @@ fn create_window(app: &App) -> windows::core::Result<HWND> {
                 hwnd,
                 instance,
                 w!("STATIC"),
-                "開く desktop",
+                HEAD_DESKTOP,
                 label_style,
                 none,
                 ID_HEAD_DESKTOP,
@@ -468,6 +452,8 @@ fn create_window(app: &App) -> windows::core::Result<HWND> {
         };
         app.controls.set(controls);
         app.last_focus.set(controls.list_browser);
+        // 文字を打つ所が無いので IME を切る (数字のキーを IME に取られないように)。
+        let _ = ImmAssociateContextEx(hwnd, HIMC::default(), IACE_CHILDREN);
 
         let dpi = GetDpiForWindow(hwnd).max(96);
         apply_font(app, dpi);
@@ -489,6 +475,21 @@ fn finish(app: &App, outcome: Outcome) {
     unsafe { PostQuitMessage(0) };
 }
 
+/// フォーカスのある列の見出しに印を付ける (↑↓ と数字がどちらの列に効くかを見せる)。
+fn mark_focused_column(app: &App, browser_column: bool) {
+    let c = app.controls.get();
+    let (browser, desktop) = if browser_column {
+        (format!("▶ {HEAD_BROWSER}"), HEAD_DESKTOP.to_string())
+    } else {
+        (HEAD_BROWSER.to_string(), format!("▶ {HEAD_DESKTOP}"))
+    };
+    // SAFETY: 自分の子の窓の文を替えるだけ。
+    unsafe {
+        let _ = SetWindowTextW(c.head_browser, &HSTRING::from(browser));
+        let _ = SetWindowTextW(c.head_desktop, &HSTRING::from(desktop));
+    }
+}
+
 fn on_command(app: &App, wparam: WPARAM) {
     if app.busy.get() {
         return;
@@ -499,6 +500,9 @@ fn on_command(app: &App, wparam: WPARAM) {
         ID_OK => finish(app, Outcome::Open),
         ID_CANCEL => finish(app, Outcome::Cancel),
         ID_LIST_BROWSER | ID_LIST_DESKTOP if code == LBN_DBLCLK => finish(app, Outcome::Open),
+        ID_LIST_BROWSER | ID_LIST_DESKTOP if code == LBN_SETFOCUS => {
+            mark_focused_column(app, id == ID_LIST_BROWSER);
+        }
         _ => {}
     }
 }
@@ -533,7 +537,8 @@ fn on_dpi_changed(app: &App, wparam: WPARAM, lparam: LPARAM) {
     // SAFETY: lparam は WM_DPICHANGED が渡す、勧める窓の位置。
     let suggested = unsafe { *(lparam.0 as *const RECT) };
     apply_font(app, dpi);
-    let (width, height) = layout(app, dpi);
+    layout(app, dpi);
+    // 勧められた位置と大きさをそのまま使う (画面の境で行ったり来たりしないように)。
     // SAFETY: 自分の窓を動かすだけ。
     let _ = unsafe {
         SetWindowPos(
@@ -541,8 +546,8 @@ fn on_dpi_changed(app: &App, wparam: WPARAM, lparam: LPARAM) {
             None,
             suggested.left,
             suggested.top,
-            width,
-            height,
+            suggested.right - suggested.left,
+            suggested.bottom - suggested.top,
             SWP_NOZORDER | SWP_NOACTIVATE,
         )
     };
@@ -719,11 +724,25 @@ pub fn run(url: String) -> i32 {
     };
     // SAFETY: 作った自分の窓を見せて前に出すだけ。
     unsafe {
-        let _ = ShowWindow(hwnd, SW_SHOW);
+        // プロセスで初めての ShowWindow は、起こした側の STARTUPINFO (最小化・隠すなど) に替えられうるので、
+        // 見えていなければもう一度出す。
+        let _ = ShowWindow(hwnd, SW_SHOWNORMAL);
+        if IsIconic(hwnd).as_bool() || !IsWindowVisible(hwnd).as_bool() {
+            let _ = ShowWindow(hwnd, SW_RESTORE);
+        }
     }
     force_foreground(hwnd);
-    // SAFETY: 自分の子の窓にフォーカスを置くだけ。
-    let _ = unsafe { SetFocus(Some(app.controls.get().list_browser)) };
+    // SAFETY: 自分の子の窓にフォーカスを置き、フォーカスの枠を見せるだけ。
+    unsafe {
+        let _ = SetFocus(Some(app.controls.get().list_browser));
+        send(
+            hwnd,
+            WM_CHANGEUISTATE,
+            ((UISF_HIDEFOCUS as usize) << 16) | UIS_CLEAR as usize,
+            0,
+        );
+    }
+    mark_focused_column(&app, true);
 
     // 新しい窓は今の desktop に出るので、選ぶ窓の desktop が今の desktop。
     if let Some(id) = vdm.as_ref().and_then(|v| v.desktop_of(hwnd))

@@ -14,6 +14,20 @@ use crate::state::{Choice, parse_state, state_json};
 /// 控えや置き場所のフォルダの名前。
 pub const DIR_NAME: &str = "link-picker";
 
+/// 環境変数の値のフォルダ。無い・絶対パスでなければ Err (空の値から相対パスを作って、今のフォルダの
+/// 下を消したり読んだりしないように)。
+pub fn env_dir(name: &str) -> Result<PathBuf, String> {
+    let value = std::env::var_os(name).ok_or_else(|| format!("環境変数 {name} がありません"))?;
+    let path = PathBuf::from(value);
+    if !path.is_absolute() {
+        return Err(format!(
+            "環境変数 {name} が絶対パスでありません: '{}'",
+            path.display()
+        ));
+    }
+    Ok(path)
+}
+
 /// 動いている exe のパス。
 pub fn self_exe() -> String {
     std::env::current_exe()
@@ -23,7 +37,7 @@ pub fn self_exe() -> String {
 
 /// 選べるブラウザと、その profile。
 pub fn browsers() -> Vec<Browser> {
-    let local = std::env::var_os("LOCALAPPDATA").map(PathBuf::from);
+    let local = env_dir("LOCALAPPDATA").ok();
     collect_browsers(reg::registered_browsers(), APP_KEY, &self_exe(), |known| {
         let Some(local) = &local else {
             return Vec::new();
@@ -59,7 +73,9 @@ pub fn listing() -> String {
 
 /// 控えのフォルダ (`%APPDATA%\link-picker`)。
 pub fn state_dir() -> Option<PathBuf> {
-    std::env::var_os("APPDATA").map(|appdata| PathBuf::from(appdata).join(DIR_NAME))
+    env_dir("APPDATA")
+        .ok()
+        .map(|appdata| appdata.join(DIR_NAME))
 }
 
 /// 前に選んだもの。

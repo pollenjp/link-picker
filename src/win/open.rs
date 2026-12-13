@@ -3,7 +3,7 @@
 //! - ほかの desktop を選んだら、選ぶ窓 (自分の窓) を MoveWindowToDesktop でその desktop へ動かして前に
 //!   出し、Windows に desktop を移らせる。移れなければ Ctrl+Win+←→ を送る
 //! - 今の desktop にその profile の窓があれば前に出してから開き (ブラウザは最後に前に出た窓に新しい
-//!   タブを開く)、無ければ `--new-window` で今の desktop に新しい窓を開く
+//!   タブを開く)、無ければ (前に出せなかったときも) `--new-window` で今の desktop に新しい窓を開く
 
 use std::process::Command;
 use std::time::{Duration, Instant};
@@ -12,15 +12,16 @@ use windows::Win32::Foundation::{COLORREF, HWND};
 use windows::Win32::Graphics::Gdi::{
     RDW_ALLCHILDREN, RDW_ERASE, RDW_FRAME, RDW_INVALIDATE, RedrawWindow,
 };
+use windows::Win32::System::Threading::{AttachThreadInput, GetCurrentThreadId};
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     INPUT, INPUT_0, INPUT_KEYBOARD, KEYBD_EVENT_FLAGS, KEYBDINPUT, KEYEVENTF_EXTENDEDKEY,
     KEYEVENTF_KEYUP, SendInput, VIRTUAL_KEY, VK_CONTROL, VK_LEFT, VK_LWIN, VK_RIGHT,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    AllowSetForegroundWindow, DispatchMessageW, GWL_EXSTYLE, GetForegroundWindow,
-    GetWindowLongPtrW, IsIconic, LWA_ALPHA, MSG, PM_REMOVE, PeekMessageW, SW_RESTORE,
-    SetForegroundWindow, SetLayeredWindowAttributes, SetWindowLongPtrW, ShowWindow,
-    TranslateMessage, WS_EX_LAYERED,
+    AllowSetForegroundWindow, BringWindowToTop, DispatchMessageW, GWL_EXSTYLE, GetForegroundWindow,
+    GetWindowLongPtrW, GetWindowThreadProcessId, IsIconic, LWA_ALPHA, MSG, PM_REMOVE, PeekMessageW,
+    SW_RESTORE, SetForegroundWindow, SetLayeredWindowAttributes, SetWindowLongPtrW,
+    ShowWindowAsync, TranslateMessage, WS_EX_LAYERED,
 };
 
 use super::reg;
@@ -76,6 +77,25 @@ fn wait_until(limit: Duration, mut done: impl FnMut() -> bool) -> bool {
         }
         pump();
         std::thread::sleep(Duration::from_millis(15));
+    }
+}
+
+/// 自分の窓を手前に出す。通らなければ、手前の窓の thread とつないで出し直す。
+pub fn force_foreground(hwnd: HWND) {
+    // SAFETY: 自分の窓を前に出すだけ。つないだ入力は必ず外す。
+    unsafe {
+        if SetForegroundWindow(hwnd).as_bool() && GetForegroundWindow() == hwnd {
+            return;
+        }
+        let foreground = GetForegroundWindow();
+        let their = GetWindowThreadProcessId(foreground, None);
+        let ours = GetCurrentThreadId();
+        if their != 0 && their != ours {
+            let _ = AttachThreadInput(ours, their, true);
+            let _ = BringWindowToTop(hwnd);
+            let _ = SetForegroundWindow(hwnd);
+            let _ = AttachThreadInput(ours, their, false);
+        }
     }
 }
 
@@ -165,10 +185,8 @@ fn switch_to(req: &Request<'_>, target: &Desktop, vdm: &Vdm) -> Result<(), Strin
             wait_until(Duration::from_secs(1), || reg::current_desktop() != before);
         }
         if wait_until(Duration::from_secs(1), arrived) {
-            // SAFETY: 自分の窓を前に出すだけ。
-            unsafe {
-                let _ = SetForegroundWindow(picker);
-            }
+            // キーで移ると、選ぶ窓が手前の窓でなくなっていることがある。
+            force_foreground(picker);
             return Ok(());
         }
     }
@@ -201,15 +219,21 @@ fn find_window(req: &Request<'_>, here: Option<Guid>) -> Option<BrowserWindow> {
         .find(|w| same_profile(w) && on_current(w))
 }
 
-fn bring_to_front(window: &BrowserWindow) {
+/// ほかのプロセスの窓を (最小化なら戻して) 前に出す。手前の窓になったら true。
+fn bring_to_front(window: &BrowserWindow) -> bool {
     // SAFETY: ほかのプロセスの窓を戻して前に出すだけ (選ぶ窓が手前の窓の権利を持っている間に呼ぶ)。
+    // 戻すのは非同期にする (ブラウザの UI の thread が固まっていても待たない)。
     unsafe {
         let _ = AllowSetForegroundWindow(window.pid);
         if IsIconic(window.hwnd).as_bool() {
-            let _ = ShowWindow(window.hwnd, SW_RESTORE);
+            let _ = ShowWindowAsync(window.hwnd, SW_RESTORE);
         }
         let _ = SetForegroundWindow(window.hwnd);
     }
+    // SAFETY: 手前の窓を読むだけ。
+    wait_until(Duration::from_millis(500), || unsafe {
+        GetForegroundWindow() == window.hwnd
+    })
 }
 
 /// 開く。開けなければ選ぶ窓を見えるように戻して、わけを返す。
@@ -238,13 +262,12 @@ fn open_hidden(req: &Request<'_>) -> Result<(), String> {
         None => req.start,
     };
 
-    let found = find_window(req, here);
-    if let Some(window) = &found {
-        bring_to_front(window);
-    }
-    let args = match req.profile {
-        Some(profile) => chromium_args(&profile.dir, found.is_none(), req.url),
-        None => plain_args(req.url),
+    // 前に出せなければ、ブラウザが別の desktop の窓にタブを開きうるので、新しい窓で開く。
+    let in_front = find_window(req, here).is_some_and(|window| bring_to_front(&window));
+    let args = if req.browser.known.is_some() {
+        chromium_args(req.profile.map(|p| p.dir.as_str()), !in_front, req.url)
+    } else {
+        plain_args(req.url)
     };
     let mut child = Command::new(&req.browser.exe)
         .args(&args)

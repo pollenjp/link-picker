@@ -7,7 +7,7 @@ use windows::Win32::UI::Shell::{SHCNE_ASSOCCHANGED, SHCNF_IDLIST, SHChangeNotify
 use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
 use windows::core::{HSTRING, PCWSTR, w};
 
-use super::inventory::{DIR_NAME, state_dir};
+use super::inventory::{DIR_NAME, env_dir, state_dir};
 use super::reg;
 use crate::browser::same_path;
 use crate::register::{CLASS_KEY, CLIENT_KEY, REGISTERED_APPS_KEY, registration, settings_uri};
@@ -16,9 +16,7 @@ const EXE_NAME: &str = "link-picker.exe";
 
 /// 置き場所 (`%LOCALAPPDATA%\Programs\link-picker`)。
 fn install_dir() -> Result<PathBuf, String> {
-    std::env::var_os("LOCALAPPDATA")
-        .map(|dir| PathBuf::from(dir).join("Programs").join(DIR_NAME))
-        .ok_or_else(|| "環境変数 LOCALAPPDATA がありません".to_string())
+    Ok(env_dir("LOCALAPPDATA")?.join("Programs").join(DIR_NAME))
 }
 
 fn current_exe() -> Result<PathBuf, String> {
@@ -111,13 +109,25 @@ pub fn uninstall() -> Result<String, String> {
         }
     }
 
-    let dir = install_dir()?;
+    match install_dir() {
+        Ok(dir) => remove_install_dir(&dir, &mut log)?,
+        Err(e) => log.push(format!("置き場所が分からないので飛ばした: {e}")),
+    }
+    log.push(
+        "既定のブラウザ (http・https) は、設定 → アプリ → 既定のアプリ で元のブラウザに戻す"
+            .to_string(),
+    );
+    Ok(log.join("\n"))
+}
+
+/// 置き場所を消す。動いている exe がその中なら、先に %TEMP% へ動かす。
+fn remove_install_dir(dir: &Path, log: &mut Vec<String>) -> Result<(), String> {
     if !dir.exists() {
         log.push(format!("無い: {}", dir.display()));
-        return Ok(log.join("\n"));
+        return Ok(());
     }
     let current = current_exe()?;
-    let running_inside = match (std::fs::canonicalize(&current), std::fs::canonicalize(&dir)) {
+    let running_inside = match (std::fs::canonicalize(&current), std::fs::canonicalize(dir)) {
         (Ok(exe), Ok(dir)) => exe.starts_with(dir),
         _ => false,
     };
@@ -145,9 +155,9 @@ pub fn uninstall() -> Result<String, String> {
         })?;
         log.push(format!("動いている exe を動かした: {}", aside.display()));
     }
-    match std::fs::remove_dir_all(&dir) {
+    match std::fs::remove_dir_all(dir) {
         Ok(()) => log.push(format!("消した: {}", dir.display())),
         Err(e) => log.push(format!("消せない: {} ({e})", dir.display())),
     }
-    Ok(log.join("\n"))
+    Ok(())
 }

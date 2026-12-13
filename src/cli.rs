@@ -83,6 +83,14 @@ pub fn single_argument_rest(raw: &str) -> Option<&str> {
     }
 }
 
+/// 前後の `"` を 1 組だけ外す (手で `--single-argument "<URL>"` と打ったときのため)。
+fn strip_one_pair_of_quotes(s: &str) -> &str {
+    let t = s.trim();
+    t.strip_prefix('"')
+        .and_then(|inner| inner.strip_suffix('"'))
+        .unwrap_or(t)
+}
+
 /// 引数 (program の名前を除く) を読む。
 ///
 /// `raw_command_line` は生のコマンドライン (Windows の `GetCommandLineW`)。無ければ
@@ -93,7 +101,7 @@ pub fn parse(args: &[String], raw_command_line: Option<&str>) -> Result<Command,
     };
     if first == SINGLE_ARGUMENT {
         let url = match raw_command_line.and_then(single_argument_rest) {
-            Some(rest) => rest.to_string(),
+            Some(rest) => strip_one_pair_of_quotes(rest).to_string(),
             None => args[1..].join(" "),
         };
         return validate_url(&url).map(Command::Pick).map_err(CliError::Url);
@@ -150,6 +158,16 @@ mod tests {
         assert_eq!(
             parse(&a, Some(raw)),
             Ok(Command::Pick(r#"https://e.com/a"b c"#.to_string()))
+        );
+    }
+
+    #[test]
+    fn parse_single_argument_strips_one_pair_of_quotes() {
+        let raw = r#""C:\lp.exe" --single-argument "https://e.com/a b""#;
+        let a = args(&["--single-argument", "https://e.com/a b"]);
+        assert_eq!(
+            parse(&a, Some(raw)),
+            Ok(Command::Pick("https://e.com/a b".to_string()))
         );
     }
 

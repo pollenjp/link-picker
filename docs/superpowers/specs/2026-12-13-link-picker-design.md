@@ -104,6 +104,7 @@
   - 登録を消し、`%APPDATA%\link-picker\` (控え) を消し、`%LOCALAPPDATA%\Programs\link-picker\` を消す
   - 動いている exe がその中なら、先に自分を `%TEMP%` へ改名してから消す (動いている exe は消せないが、同じドライブの中なら改名はできる)
 - どちらも、登録の無い・ファイルの無い所は飛ばして続ける (打ち直してよい)
+- `%LOCALAPPDATA%`・`%APPDATA%` が無い・絶対パスでないときは、その場所を読まず・消さない (空の値から作った相対パスで、今のフォルダの下を消さないため)
 
 ### 選ぶ窓
 
@@ -126,12 +127,14 @@
   - 行の頭の数字がキーで、ブラウザの列は並びの番号 (1〜9)、desktop の列は desktop の番号 (Task View の N 番目)
   - ブラウザの列の 10 行目からは番号を付けない
   - 数字を押すと、フォーカスのある列のその行を選ぶ (開きはしない)
+  - 文字を打つ所が無いので IME を切る (数字のキーを IME に取られないため)
   - ↑↓ で選び、Tab と ←→ で列を移る
   - Enter・行のダブルクリック・「開く」で開き、Esc・「やめる」・閉じるでやめる
 - **初めの選択**
   - ブラウザの列は控えの (exe と profile が合う) 行で、無ければ 1 行目
   - desktop の列は「この desktop」
   - フォーカスはブラウザの列に置く
+  - フォーカスのある列の見出しに「▶」を付け、フォーカスの枠も初めから見せる
 - **窓の置き場所**
   - カーソルのある画面の作業領域の中で、カーソルを中心に置く (はみ出す分は内へ寄せる)
   - 大きさは画面の DPI で決める
@@ -147,12 +150,15 @@
 - **窓の探し方**
   - EnumWindows の順 (手前から) に、見える・持ち主の無い・tool window でない窓のうち、プロセスの exe が選んだブラウザと同じものを見る
   - profile は AUMID を形で見分ける
-  - `.` を含まない AUMID は Default、`<base>.UserData.<フォルダ名から英数字と . だけを残したもの>` はその profile で、ほか (PWA の `_crx_` など) は profile の窓に数えない
+  - 右から読み、`<base>[.<per-user の接尾辞>].UserData.<フォルダ名から英数字と . だけを残したもの>` はその profile、`<base>` と `<base>.<per-user の接尾辞>` は Default にする
+  - per-user の接尾辞は、per-user の install (Chrome Canary など) で Chromium が base に足す、利用者の SID の MD5 を base32 にした字 (大文字と 2〜7)
+  - PWA の `_crx_` の部品を含むものと、別の User Data のものは、profile の窓に数えない
   - 今の desktop にあるか (`IsWindowOnCurrentVirtualDesktop`、または desktop の id が今のものと同じ) を見て、最初に当たった窓を使う
 - **起こし方**
-  - 当たった窓があれば、最小化なら戻して `SetForegroundWindow` で前に出し、`--profile-directory=<フォルダ> -- <URL>` で起こす
-  - 無ければ `--profile-directory=<フォルダ> --new-window -- <URL>` で起こす
-  - profile の分からないブラウザは、窓を同じに探して前に出し、URL だけを渡す
+  - 当たった窓があれば、最小化なら戻して (戻すのは非同期) `SetForegroundWindow` で前に出し、`--profile-directory=<フォルダ> -- <URL>` で起こす
+  - 無ければ、または 0.5 秒のうちに前に出なければ、`--profile-directory=<フォルダ> --new-window -- <URL>` で起こす (前に出せないと、ブラウザが別の desktop の窓にタブを開きうるため)
+  - Chromium 系で profile が読めなかったブラウザは、`--profile-directory` を付けずに同じに起こす (URL は `--` の後ろ)
+  - Chromium 系でないブラウザは、窓を同じに探して前に出し、URL だけを渡す
 - **起こした後**
   - 起こす前に、選ぶ窓を透明 (layered の alpha 0) にして見えなくする
   - 手前の窓 (foreground) の権利を持ったまま、ブラウザが前に出る (手前の窓が替わる) か起こしたプロセスが終わるまで、最長 5 秒待ってから終わる
@@ -168,7 +174,10 @@
 
 - コマンドは `link-picker <URL>`・`--single-argument <URL>` (登録の形)・`--list` (`list` も)・`install`・`uninstall`・`--help`・`--version` で、引数なしはメッセージボックスで使い方を出す
 - **出力の出し先**
-  - 一覧・install・uninstall の出力は、親のコンソールにつないで出す (GUI の exe なので、PowerShell で出力を受けるには `| Out-String` などでパイプにする)
+  - 一覧・install・uninstall の出力は、標準出力がパイプかファイルならそこへ書き、そうでなければ親のコンソールにつないで出す (GUI の exe なので、PowerShell で出力を受けるには `| Out-String` などでパイプにする)
+  - パイプかファイルへは、親のコンソールの出力の code page (日本語の Windows の既定は 932) の字で書き、親にコンソールが無ければ (WSL の interop など) UTF-8 で書く
+  - PowerShell は native のコマンドの出力を `[Console]::OutputEncoding` で読むので、UTF-8 のまま書くと日本語が化ける
+  - パイプかファイルへ書くときは、エラーも標準出力へ書き、終了コードを 1 にする (`| Out-String` は標準出力しか受けない)
   - 標準出力が無く親のコンソールにもつなげなければ、メッセージボックスで出す
 - **`--list` の中身**
   - ブラウザ (exe・profile のフォルダと表示名とメール)・desktop (番号・id・名前・今の desktop)・ブラウザの窓 (hwnd・ブラウザ・AUMID・profile・desktop の番号・最小化か) を出す
