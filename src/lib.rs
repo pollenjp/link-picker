@@ -3,6 +3,9 @@
 //! 直下の module は Windows に依らない芯で、Linux でも `cargo test` で確かめる。
 //! `win` は Win32 の呼び出しを包む。
 
+pub mod cli;
+pub mod url;
+
 #[cfg(windows)]
 mod win;
 
