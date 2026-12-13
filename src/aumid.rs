@@ -2,8 +2,10 @@
 //!
 //! Chromium 系のブラウザは、profile ごとに窓の AUMID を変える。既定の User Data の `Default` は
 //! `<base>` (`Chrome`・`MSEdge` など)、ほかは `<base>.UserData.<フォルダ名から英数字と . だけを残したもの>`
-//! (`Chrome.UserData.Profile1`)。PWA の窓は `<base>._crx_<id>...` のように間に部品が入る。
-//! base はブラウザごとに違うので、exe で見分けた後、AUMID は形だけで読む。
+//! (`Chrome.UserData.Profile1`)。per-user の install (Chrome Canary など) は base の後ろに
+//! `.<利用者の SID の MD5 を base32 にした 26 字>` が付く (長いと真ん中が切られる)。PWA の窓は
+//! `<base>._crx_<id>...` のように間に部品が入る。
+//! base はブラウザごとに違うので、exe で見分けた後、AUMID は右から形だけで読む。
 
 use crate::profile::Profile;
 
@@ -17,22 +19,36 @@ pub fn profile_id(dir: &str) -> String {
 /// AUMID の形。
 #[derive(Debug, PartialEq, Eq)]
 pub enum AumidKind<'a> {
-    /// `<base>` だけ (既定の User Data の Default)。
+    /// `<base>` か `<base>.<per-user の接尾辞>` (既定の User Data の Default)。
     Default,
-    /// `<base>.UserData.<id>`。
+    /// `<base>[.<per-user の接尾辞>].UserData.<id>`。
     Profile(&'a str),
     /// ほか (PWA・別の User Data など)。
     Other,
 }
 
+/// per-user の install の接尾辞 (base32 の大文字と 2〜7) か。
+fn is_user_suffix(part: &str) -> bool {
+    part.bytes()
+        .all(|b| b.is_ascii_uppercase() || (b'2'..=b'7').contains(&b))
+}
+
+/// PWA などのアプリの部品 (`_crx_<id>`) か。
+fn is_app_part(part: &str) -> bool {
+    part.get(..5)
+        .is_some_and(|head| head.eq_ignore_ascii_case("_crx_"))
+}
+
 /// AUMID の形を読む。
 pub fn classify(aumid: &str) -> AumidKind<'_> {
     let parts: Vec<&str> = aumid.split('.').collect();
+    if parts.iter().any(|p| p.is_empty() || is_app_part(p)) {
+        return AumidKind::Other;
+    }
     match parts.as_slice() {
-        [base] if !base.is_empty() => AumidKind::Default,
-        [base, user_data, id]
-            if !base.is_empty() && user_data.eq_ignore_ascii_case("UserData") && !id.is_empty() =>
-        {
+        [_base] => AumidKind::Default,
+        [_base, suffix] if is_user_suffix(suffix) => AumidKind::Default,
+        [_base, .., user_data, id] if user_data.eq_ignore_ascii_case("UserData") => {
             AumidKind::Profile(id)
         }
         _ => AumidKind::Other,
@@ -102,6 +118,36 @@ mod tests {
         );
         assert_eq!(profile_dir_for("Chrome._crx_abcdefg", &ps), None);
         assert_eq!(classify("Chrome._crx_abcdefg"), AumidKind::Other);
+    }
+
+    #[test]
+    fn per_user_default_window() {
+        let ps = profiles();
+        assert_eq!(
+            profile_dir_for("Chrome.ABCDEFGHIJKLMNOPQRSTUVWX23", &ps),
+            Some("Default")
+        );
+        assert_eq!(classify("Chrome.abcdef"), AumidKind::Other);
+    }
+
+    #[test]
+    fn per_user_profile_window() {
+        let ps = profiles();
+        assert_eq!(
+            profile_dir_for("ChromeCanary.ABCDEFGHWX234567QR.UserData.Profile1", &ps),
+            Some("Profile 1")
+        );
+        assert_eq!(
+            profile_dir_for("Chrome.ABCDEFGH._crx_abcdefg.UserData.Profile1", &ps),
+            None
+        );
+    }
+
+    #[test]
+    fn other_user_data_dir_is_none() {
+        let ps = profiles();
+        assert_eq!(profile_dir_for("Chrome.MyData.Default", &ps), None);
+        assert_eq!(profile_dir_for("Chrome..UserData.Profile1", &ps), None);
     }
 
     #[test]
