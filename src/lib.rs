@@ -4,6 +4,8 @@
 //! `win` は Win32 の呼び出しを包む。
 
 pub mod cli;
+pub mod desktop;
+pub mod profile;
 pub mod url;
 
 #[cfg(windows)]

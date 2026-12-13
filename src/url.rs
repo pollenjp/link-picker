@@ -20,7 +20,9 @@ impl fmt::Display for UrlError {
             UrlError::NotHttp(url) => {
                 write!(f, "http・https の URL でないので開きません: {url}")
             }
-            UrlError::ControlChar => write!(f, "URL に改行などの制御文字が入っているので開きません"),
+            UrlError::ControlChar => {
+                write!(f, "URL に改行などの制御文字が入っているので開きません")
+            }
         }
     }
 }
@@ -46,7 +48,8 @@ pub fn validate_url(raw: &str) -> Result<String, UrlError> {
 
 fn strip_prefix_ignore_ascii_case<'a>(s: &'a str, prefix: &str) -> Option<&'a str> {
     let head = s.get(..prefix.len())?;
-    head.eq_ignore_ascii_case(prefix).then(|| &s[prefix.len()..])
+    head.eq_ignore_ascii_case(prefix)
+        .then(|| &s[prefix.len()..])
 }
 
 #[cfg(test)]
@@ -105,7 +108,10 @@ mod tests {
             validate_url("https://e.com/\n--x"),
             Err(UrlError::ControlChar)
         );
-        assert_eq!(validate_url("https://e.com/\u{7f}"), Err(UrlError::ControlChar));
+        assert_eq!(
+            validate_url("https://e.com/\u{7f}"),
+            Err(UrlError::ControlChar)
+        );
     }
 
     #[test]
