@@ -1,0 +1,83 @@
+//! この PC のブラウザ・profile の読み取りと、控えの読み書き。
+
+use std::path::PathBuf;
+
+use super::reg;
+use super::vdesk::Vdm;
+use super::wins;
+use crate::browser::{Browser, collect_browsers};
+use crate::listing::{WindowInfo, format_listing};
+use crate::profile::parse_local_state;
+use crate::register::APP_KEY;
+use crate::state::{Choice, parse_state, state_json};
+
+/// 控えや置き場所のフォルダの名前。
+pub const DIR_NAME: &str = "link-picker";
+
+/// 動いている exe のパス。
+pub fn self_exe() -> String {
+    std::env::current_exe()
+        .map(|p| p.to_string_lossy().into_owned())
+        .unwrap_or_default()
+}
+
+/// 選べるブラウザと、その profile。
+pub fn browsers() -> Vec<Browser> {
+    let local = std::env::var_os("LOCALAPPDATA").map(PathBuf::from);
+    collect_browsers(reg::registered_browsers(), APP_KEY, &self_exe(), |known| {
+        let Some(local) = &local else {
+            return Vec::new();
+        };
+        let user_data = local.join(known.user_data);
+        let Ok(text) = std::fs::read_to_string(user_data.join("Local State")) else {
+            return Vec::new();
+        };
+        let mut profiles = parse_local_state(&text).unwrap_or_default();
+        profiles.retain(|p| user_data.join(&p.dir).is_dir());
+        profiles
+    })
+}
+
+/// `--list` の文。
+pub fn listing() -> String {
+    let browsers = browsers();
+    let desktops = reg::desktops();
+    let current = reg::current_desktop();
+    let vdm = Vdm::new();
+    let windows: Vec<WindowInfo> = wins::browser_windows(&browsers, vdm.as_ref())
+        .into_iter()
+        .map(|w| w.info)
+        .collect();
+    format_listing(
+        env!("CARGO_PKG_VERSION"),
+        &browsers,
+        &desktops,
+        current,
+        &windows,
+    )
+}
+
+/// 控えのフォルダ (`%APPDATA%\link-picker`)。
+pub fn state_dir() -> Option<PathBuf> {
+    std::env::var_os("APPDATA").map(|appdata| PathBuf::from(appdata).join(DIR_NAME))
+}
+
+/// 前に選んだもの。
+pub fn load_state() -> Option<Choice> {
+    let text = std::fs::read_to_string(state_dir()?.join("state.json")).ok()?;
+    parse_state(&text)
+}
+
+/// 選んだものを控えに書く (書けなくても止めない)。
+pub fn save_state(choice: &Choice) {
+    let Some(dir) = state_dir() else {
+        return;
+    };
+    if std::fs::create_dir_all(&dir).is_err() {
+        return;
+    }
+    let tmp = dir.join("state.json.tmp");
+    if std::fs::write(&tmp, state_json(choice)).is_ok() {
+        let _ = std::fs::rename(&tmp, dir.join("state.json"));
+    }
+}
