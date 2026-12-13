@@ -3,9 +3,14 @@
 //! 直下の module は Windows に依らない芯で、Linux でも `cargo test` で確かめる。
 //! `win` は Win32 の呼び出しを包む。
 
+pub mod aumid;
+pub mod browser;
 pub mod cli;
 pub mod desktop;
+pub mod launch;
 pub mod profile;
+pub mod register;
+pub mod state;
 pub mod url;
 
 #[cfg(windows)]
