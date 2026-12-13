@@ -1,0 +1,87 @@
+name: ci
+
+# Windows (MSVC) で fmt・clippy・test・release build をして exe を artifact に上げ、Linux で nix の devShell の
+# cargo test と x86_64-pc-windows-gnu への cross build、flake.lock の猶予を確かめる。
+# 文書だけの変更では流さない (Windows の runner は分の消費が重い)。
+on:
+  push:
+    branches: [main]
+    paths-ignore: &docs
+      - "docs/**"
+      - "**.md"
+  pull_request:
+    paths-ignore: *docs
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    name: windows (msvc)
+    runs-on: windows-latest
+    # 固まったジョブが Actions の分をふさがないようにする (既定は 360 分)
+    timeout-minutes: 30
+    steps:
+      # action はコミットハッシュで固定する
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # 版と components (rustfmt・clippy) は rust-toolchain.toml から rustup が入れる
+      - name: toolchain (rust-toolchain.toml)
+        run: rustup toolchain install
+
+      - name: fmt
+        run: cargo fmt --all --check
+
+      - name: clippy
+        run: cargo clippy --locked --all-targets -- -D warnings
+
+      - name: test
+        run: cargo test --locked
+
+      - name: build (release)
+        run: cargo build --locked --release
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: link-picker-windows-x64
+          path: target/release/link-picker.exe
+          if-no-files-found: error
+
+  linux:
+    name: linux (nix devShell)
+    # repo の変数 RUNS_ON_LINUX (JSON の runs-on の値) があれば self-hosted runner、無ければ ubuntu-latest
+    runs-on: ${{ fromJSON(vars.RUNS_ON_LINUX || '"ubuntu-latest"') }}
+    timeout-minutes: 30
+    defaults:
+      run:
+        # 道具 (Rust・mingw-w64・リンカの cc) は repo の devShell (nix/flake.nix) から取る
+        shell: nix develop path:./nix --command bash --noprofile --norc -eo pipefail {0}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Nix を入れるのは GitHub の runner だけ (self-hosted runner の VM には nix がある)
+      - uses: DeterminateSystems/nix-installer-action@ef8a148080ab6020fd15196c2084a2eea5ff2d25 # v22
+        if: runner.environment == 'github-hosted'
+
+      # nix/flake.lock の pin が公開から 7 日以上か (素の nix flake update で先端に飛んだら止める)
+      - name: flake.lock の猶予
+        shell: bash
+        env:
+          # 未認証の GitHub API は 1 時間に 60 回まで。flake-lock-age は GITHUB_TOKEN があれば使う
+          GITHUB_TOKEN: ${{ github.token }}
+        run: nix run 'github:pollenjp/dotfiles?dir=nix#flake-lock-age' -- check nix
+
+      - name: test
+        run: cargo test --locked
+
+      - name: cross build (x86_64-pc-windows-gnu)
+        run: cargo build --locked --release --target x86_64-pc-windows-gnu
