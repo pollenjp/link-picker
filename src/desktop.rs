@@ -75,8 +75,10 @@ impl fmt::Display for Guid {
 /// `VirtualDesktopIDs` を GUID の並びにする (16 バイトに満たない残りは捨てる)。
 pub fn parse_desktop_ids(bytes: &[u8]) -> Vec<Guid> {
     bytes
-        .chunks_exact(16)
-        .filter_map(|chunk| <[u8; 16]>::try_from(chunk).ok())
+        .as_chunks::<16>()
+        .0
+        .iter()
+        .copied()
         .map(Guid::from_bytes_le)
         .collect()
 }
@@ -123,7 +125,7 @@ mod tests {
     #[test]
     fn guid_from_registry_bytes() {
         let g = Guid::from_bytes_le(BYTES);
-        assert_eq!(g.0, 0x01020304_0506_0708_090a_0b0c_0d0e_0f10);
+        assert_eq!(g.0, 0x0102_0304_0506_0708_090a_0b0c_0d0e_0f10);
         assert_eq!(g.to_string(), "{01020304-0506-0708-090A-0B0C0D0E0F10}");
     }
 

@@ -1,7 +1,10 @@
 //! Win32 の呼び出し。芯 (crate の直下の module) に値を渡すだけにする。
 
 mod console;
+mod install;
 mod inventory;
+mod open;
+mod picker;
 mod reg;
 mod vdesk;
 mod wide;
@@ -11,6 +14,19 @@ use crate::cli::{self, Command, USAGE};
 
 fn version() -> String {
     format!("link-picker {}", env!("CARGO_PKG_VERSION"))
+}
+
+fn report(result: Result<String, String>) -> i32 {
+    match result {
+        Ok(text) => {
+            console::emit(&text, false);
+            0
+        }
+        Err(text) => {
+            console::emit(&text, true);
+            1
+        }
+    }
 }
 
 /// exe の入口。
@@ -38,10 +54,9 @@ pub fn main() -> i32 {
             console::message_box(None, &format!("{}\n\n{USAGE}", version()), false);
             0
         }
-        Ok(Command::Pick(_) | Command::Install | Command::Uninstall) => {
-            console::emit("まだ作っていません", true);
-            1
-        }
+        Ok(Command::Pick(url)) => picker::run(url),
+        Ok(Command::Install) => report(install::install()),
+        Ok(Command::Uninstall) => report(install::uninstall()),
         Err(e) => {
             console::emit(&format!("{e}\n\n{USAGE}"), true);
             2

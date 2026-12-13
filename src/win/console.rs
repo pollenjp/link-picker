@@ -29,12 +29,13 @@ enum Sink {
 fn prepare() -> Sink {
     // SAFETY: 標準ハンドルを読み、親のコンソールにつなぐだけ。
     unsafe {
-        if let Ok(handle) = GetStdHandle(STD_OUTPUT_HANDLE) {
-            if !handle.is_invalid() && !handle.0.is_null() {
-                let kind = GetFileType(handle);
-                if kind == FILE_TYPE_PIPE || kind == FILE_TYPE_DISK {
-                    return Sink::Redirected;
-                }
+        if let Ok(handle) = GetStdHandle(STD_OUTPUT_HANDLE)
+            && !handle.is_invalid()
+            && !handle.0.is_null()
+        {
+            let kind = GetFileType(handle);
+            if kind == FILE_TYPE_PIPE || kind == FILE_TYPE_DISK {
+                return Sink::Redirected;
             }
         }
         if AttachConsole(ATTACH_PARENT_PROCESS).is_err() {

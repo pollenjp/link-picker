@@ -58,10 +58,10 @@ fn text<'a>(info: &'a Value, key: &str) -> Option<&'a str> {
 }
 
 fn display_name(dir: &str, info: &Value) -> String {
-    if flag(info, "is_using_default_name") {
-        if let Some(gaia) = text(info, "gaia_name") {
-            return gaia.to_string();
-        }
+    if flag(info, "is_using_default_name")
+        && let Some(gaia) = text(info, "gaia_name")
+    {
+        return gaia.to_string();
     }
     text(info, "name")
         .or_else(|| text(info, "shortcut_name"))
