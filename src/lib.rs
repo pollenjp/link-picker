@@ -1,0 +1,20 @@
+//! link-picker: リンクを開くブラウザ・profile と仮想デスクトップを選ぶ。
+//!
+//! 直下の module は Windows に依らない芯で、Linux でも `cargo test` で確かめる。
+//! `win` は Win32 の呼び出しを包む。
+
+#[cfg(windows)]
+mod win;
+
+/// exe の入口。終了コードを返す。
+pub fn run() -> i32 {
+    #[cfg(windows)]
+    {
+        win::main()
+    }
+    #[cfg(not(windows))]
+    {
+        eprintln!("link-picker は Windows 専用です");
+        1
+    }
+}

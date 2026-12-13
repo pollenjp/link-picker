@@ -1,0 +1,5 @@
+# nix/flake.nix の Rust と同じ版にそろえる
+[toolchain]
+channel = "1.100.1"
+components = ["clippy", "rustfmt"]
+profile = "minimal"
