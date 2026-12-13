@@ -8,6 +8,8 @@ pub mod browser;
 pub mod cli;
 pub mod desktop;
 pub mod launch;
+pub mod listing;
+pub mod model;
 pub mod profile;
 pub mod register;
 pub mod state;
