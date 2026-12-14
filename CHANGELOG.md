@@ -15,9 +15,9 @@ The first release: link-picker for Windows 11 (x64), as a per-user MSI installer
 - **Per-user MSI installer (`link-picker-windows-x64.msi`).** It needs no administrator rights. It installs
   link-picker into `%LOCALAPPDATA%\Programs\link-picker` (or a folder you choose), registers it as a browser and adds
   it to the Start menu; a desktop shortcut and an entry in your `PATH` are optional parts. Choose them in the setup,
-  later with **Modify** in Installed apps, or with `msiexec /i … /qn ADDLOCAL=…`. A newer MSI upgrades it and keeps
-  the parts and the folder. Uninstalling removes what it installed and keeps the settings and the saved choice
-  (`%APPDATA%\link-picker`).
+  later with **Modify** in Installed apps, or with `msiexec /i … /qn /norestart ADDLOCAL=…`. A newer MSI upgrades it
+  and keeps the parts and the folder. It replaces a copy that `link-picker install` placed in the same folder.
+  Uninstalling removes what it installed and keeps the settings and the saved choice (`%APPDATA%\link-picker`).
 - **Zip (`link-picker-windows-x64.zip`).** The same files, for `link-picker.exe install`, which copies the exe to
   `%LOCALAPPDATA%\Programs\link-picker` and registers that copy; `link-picker uninstall` removes it all. Where the MSI
   installed link-picker, both commands refuse and leave the MSI's installation alone.

@@ -75,15 +75,16 @@ Then make it your default browser: open Link Picker from the Start menu, click *
 choose Link Picker for **HTTP** and **HTTPS** there. Only you can change the default browser: Windows does not let apps
 do it, and link-picker does not try.
 
-- **Silently.** `msiexec /i link-picker-windows-x64.msi /qn` installs the default parts. Add
+- **Silently.** `msiexec /i link-picker-windows-x64.msi /qn /norestart` installs the default parts. Add
   `ADDLOCAL=Core,Registration,StartMenuShortcut,UserPath` (for example) to choose them, and
   `INSTALLFOLDER=<folder>` for another folder. In PowerShell,
-  `Start-Process msiexec.exe -ArgumentList '/i link-picker-windows-x64.msi /qn' -Wait -PassThru` waits for it and gives
-  its exit code: 0, or 3010 when a restart finishes it.
+  `Start-Process msiexec.exe -ArgumentList '/i link-picker-windows-x64.msi /qn /norestart' -Wait -PassThru` waits for it
+  and gives its exit code: 0, or 3010 when a restart finishes it (a link-picker window held the exe). Without
+  `/norestart`, a silent install that needs a restart restarts the PC.
 - **Updates.** Run the MSI of a newer version: it replaces the installed one, and keeps the parts you chose and the
   folder. Close the settings window first.
 - **Parts.** Change them with **Modify** in **Settings → Apps → Installed apps** (Link Picker), or with
-  `msiexec /i link-picker-windows-x64.msi ADDLOCAL=<parts to add> REMOVE=<parts to remove>`.
+  `msiexec /i link-picker-windows-x64.msi /qn /norestart ADDLOCAL=<parts to add> REMOVE=<parts to remove>`.
 - **Together with `install`.** With the MSI installed, `link-picker install` and `link-picker uninstall` refuse and
   change nothing: the MSI installs, updates and removes link-picker. The MSI takes over what `link-picker install` put
   in place before: the same folder, the same registration and the same shortcut.
@@ -148,7 +149,7 @@ Click a link in an app. link-picker's window comes up at the cursor, in front, o
 ### Uninstall
 
 **Installed with the MSI.** Uninstall Link Picker in **Settings → Apps → Installed apps**, or with
-`msiexec /x link-picker-windows-x64.msi /qn` and the MSI you installed. It removes the files, the registration, its
+`msiexec /x link-picker-windows-x64.msi /qn /norestart` and the MSI you installed. It removes the files, the registration, its
 shortcuts and its `PATH` entry, and keeps the settings and the saved choice (`%APPDATA%\link-picker`), for when you
 install link-picker again. Delete that folder by hand if you do not.
 

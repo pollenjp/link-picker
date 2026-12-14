@@ -142,9 +142,14 @@
   -->
   <Fragment>
     <DirectoryRef Id="INSTALLFOLDER">
-      <!-- zip と同じ 4 つのファイル (windows-msi.ps1 が、zip の中身と同じかを build のときに確かめる) -->
+      <!--
+        zip と同じ 4 つのファイル (windows-msi.ps1 が、zip の中身と同じかを build のときに確かめる)。exe は版の resource を
+        持たないので、File の表に版を書く (DefaultVersion。ICE60 のため言語も)。前からある版の無い exe (link-picker install
+        の写し) は、更新日時が作成日時より後だと、利用者の直したファイルとみなされて上書きされないが、版のあるファイルは
+        版の無いファイルにいつも勝つ。
+      -->
       <Component Id="CoreComp" Guid="D3A423C0-71E7-4D34-84D5-AAFF851B77F3">
-        <File Id="LinkPickerExe" Source="$(var.StageDir)\link-picker.exe" KeyPath="no" />
+        <File Id="LinkPickerExe" Source="$(var.StageDir)\link-picker.exe" KeyPath="no" DefaultVersion="$(var.ProductVersion).0" DefaultLanguage="1033" />
         <File Id="ReadmeMd" Source="$(var.StageDir)\README.md" KeyPath="no" />
         <File Id="ReadmeJaMd" Source="$(var.StageDir)\README.ja.md" KeyPath="no" />
         <File Id="LicenseFile" Source="$(var.StageDir)\LICENSE" KeyPath="no" />

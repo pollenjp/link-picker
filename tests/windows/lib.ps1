@@ -108,10 +108,10 @@ public static class LinkPickerMsiTest {
 '@
 }
 
-# msiexec を流し、終了コードを返す (引数の文字列は、空白を含むパスを呼び手が " で囲む)。0 でも 3010 でもなければ、ログの
-# 末尾を出す
+# msiexec を流し、終了コードを返す (引数の文字列は、空白を含むパスを呼び手が " で囲む)。/norestart を付ける (黙って入れると
+# き、使用中のファイルがあると PC を再起動しうる)。0 でも 3010 でもなければ、ログの末尾を出す
 function Invoke-MsiExec([string] $Arguments, [string] $Log) {
-  $p = Start-Process -FilePath 'msiexec.exe' -ArgumentList "$Arguments /l*v `"$Log`"" -Wait -PassThru -NoNewWindow
+  $p = Start-Process -FilePath 'msiexec.exe' -ArgumentList "$Arguments /norestart /l*v `"$Log`"" -Wait -PassThru -NoNewWindow
   $code = $p.ExitCode
   if ($code -ne 0 -and $code -ne 3010 -and (Test-Path -LiteralPath $Log)) {
     Write-Host "  msiexec $Arguments exited with $code. The end of ${Log}:"

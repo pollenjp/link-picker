@@ -111,14 +111,15 @@ try {
     $wixobj
   if ($LASTEXITCODE -ne 0) { throw "light.exe failed with exit code $LASTEXITCODE" }
 
-  # できた MSI の名乗りを msi.dll で読んで確かめる
-  if (-not ('LinkPickerMsiProperty' -as [type])) {
+  # できた MSI を msi.dll で読んで確かめる: 名乗り、ユーザーごと (管理者の権限を求めない印・ALLUSERS が無い・HKCU だけ)
+  if (-not ('LinkPickerMsiFile' -as [type])) {
     Add-Type -TypeDefinition @'
 using System;
+using System.Collections.Generic;
 using System.Runtime.InteropServices;
 using System.Text;
 
-public static class LinkPickerMsiProperty {
+public static class LinkPickerMsiFile {
   [DllImport("msi.dll", CharSet = CharSet.Unicode)]
   static extern uint MsiOpenDatabaseW(string path, IntPtr persist, out IntPtr db);
   [DllImport("msi.dll", CharSet = CharSet.Unicode)]
@@ -129,48 +130,83 @@ public static class LinkPickerMsiProperty {
   static extern uint MsiViewFetch(IntPtr view, out IntPtr record);
   [DllImport("msi.dll", CharSet = CharSet.Unicode)]
   static extern uint MsiRecordGetStringW(IntPtr record, int field, StringBuilder value, ref int length);
+  [DllImport("msi.dll", CharSet = CharSet.Unicode)]
+  static extern uint MsiGetSummaryInformationW(IntPtr db, string path, uint updateCount, out IntPtr summary);
+  [DllImport("msi.dll", CharSet = CharSet.Unicode)]
+  static extern uint MsiSummaryInfoGetPropertyW(IntPtr summary, uint property, out uint dataType, out int intValue, out long fileTime, StringBuilder text, ref uint length);
   [DllImport("msi.dll")]
   static extern uint MsiCloseHandle(IntPtr handle);
 
-  // The value of a property in the Property table, or null.
-  public static string Get(string msiPath, string property) {
-    IntPtr db = IntPtr.Zero, view = IntPtr.Zero, record = IntPtr.Zero;
+  // The first column of every row of a query, as text.
+  public static string[] Column(string msiPath, string query) {
+    IntPtr db = IntPtr.Zero, view = IntPtr.Zero;
+    var values = new List<string>();
     try {
       uint r = MsiOpenDatabaseW(msiPath, IntPtr.Zero, out db);
       if (r != 0) throw new InvalidOperationException("MsiOpenDatabaseW: " + r);
-      r = MsiDatabaseOpenViewW(db, "SELECT `Value` FROM `Property` WHERE `Property`='" + property.Replace("'", "''") + "'", out view);
-      if (r != 0) throw new InvalidOperationException("MsiDatabaseOpenViewW: " + r);
+      r = MsiDatabaseOpenViewW(db, query, out view);
+      if (r != 0) throw new InvalidOperationException("MsiDatabaseOpenViewW: " + r + " (" + query + ")");
       r = MsiViewExecute(view, IntPtr.Zero);
       if (r != 0) throw new InvalidOperationException("MsiViewExecute: " + r);
-      r = MsiViewFetch(view, out record);
-      if (r == 259) return null; // ERROR_NO_MORE_ITEMS
-      if (r != 0) throw new InvalidOperationException("MsiViewFetch: " + r);
-      int length = 0;
-      r = MsiRecordGetStringW(record, 1, new StringBuilder(1), ref length);
-      if (r != 0 && r != 234) throw new InvalidOperationException("MsiRecordGetStringW: " + r); // 234: ERROR_MORE_DATA
-      var value = new StringBuilder(length + 1);
-      length = value.Capacity;
-      r = MsiRecordGetStringW(record, 1, value, ref length);
-      if (r != 0) throw new InvalidOperationException("MsiRecordGetStringW: " + r);
-      return value.ToString();
+      while (true) {
+        IntPtr record;
+        r = MsiViewFetch(view, out record);
+        if (r == 259) break; // ERROR_NO_MORE_ITEMS
+        if (r != 0) throw new InvalidOperationException("MsiViewFetch: " + r);
+        try {
+          int length = 0;
+          r = MsiRecordGetStringW(record, 1, new StringBuilder(1), ref length);
+          if (r != 0 && r != 234) throw new InvalidOperationException("MsiRecordGetStringW: " + r); // 234: ERROR_MORE_DATA
+          var value = new StringBuilder(length + 1);
+          length = value.Capacity;
+          r = MsiRecordGetStringW(record, 1, value, ref length);
+          if (r != 0) throw new InvalidOperationException("MsiRecordGetStringW: " + r);
+          values.Add(value.ToString());
+        } finally {
+          MsiCloseHandle(record);
+        }
+      }
+      return values.ToArray();
     } finally {
-      if (record != IntPtr.Zero) MsiCloseHandle(record);
       if (view != IntPtr.Zero) MsiCloseHandle(view);
       if (db != IntPtr.Zero) MsiCloseHandle(db);
+    }
+  }
+
+  // The Word Count of the Summary Information (bit 8: elevated privileges are not required).
+  public static int WordCount(string msiPath) {
+    IntPtr summary = IntPtr.Zero;
+    try {
+      uint r = MsiGetSummaryInformationW(IntPtr.Zero, msiPath, 0, out summary);
+      if (r != 0) throw new InvalidOperationException("MsiGetSummaryInformationW: " + r);
+      uint dataType, length = 0;
+      int value;
+      long fileTime;
+      r = MsiSummaryInfoGetPropertyW(summary, 15, out dataType, out value, out fileTime, null, ref length); // PID_WORDCOUNT
+      if (r != 0) throw new InvalidOperationException("MsiSummaryInfoGetPropertyW: " + r);
+      return value;
+    } finally {
+      if (summary != IntPtr.Zero) MsiCloseHandle(summary);
     }
   }
 }
 '@
   }
+  $property = { param($name) @([LinkPickerMsiFile]::Column($msi, "SELECT ``Value`` FROM ``Property`` WHERE ``Property``='$name'"))[0] }
   $guid = { param($text) "$text".Trim('{', '}').ToUpperInvariant() }
   $want = [ordered]@{ ProductVersion = $ProductVersion; ProductName = 'Link Picker'; UpgradeCode = (& $guid $upgradeCode) }
-  foreach ($property in $want.Keys) {
-    $value = [LinkPickerMsiProperty]::Get($msi, $property)
-    if ($property -eq 'UpgradeCode') { $value = & $guid $value }
-    if ($value -ne $want[$property]) { throw "the MSI's $property is '$value', want '$($want[$property])'" }
+  foreach ($name in $want.Keys) {
+    $value = & $property $name
+    if ($name -eq 'UpgradeCode') { $value = & $guid $value }
+    if ($value -ne $want[$name]) { throw "the MSI's $name is '$value', want '$($want[$name])'" }
   }
-  $allUsers = [LinkPickerMsiProperty]::Get($msi, 'ALLUSERS')
+  $allUsers = & $property 'ALLUSERS'
   if ($allUsers) { throw "the MSI sets ALLUSERS='$allUsers': it must install for the user only" }
+  # Word Count の bit 8: 管理者の権限は要らない (InstallScope="perUser")
+  if (-not ([LinkPickerMsiFile]::WordCount($msi) -band 8)) { throw "the MSI's Summary Information does not say that it needs no elevated privileges" }
+  # Registry の表の Root は、どれも 1 (HKCU)
+  $roots = @([LinkPickerMsiFile]::Column($msi, 'SELECT `Root` FROM `Registry`') | Sort-Object -Unique)
+  if (($roots -join ',') -ne '1') { throw "the MSI writes outside HKCU (the roots of its Registry table: $($roots -join ', '))" }
 
   $hash = (Get-FileHash -LiteralPath $msi -Algorithm SHA256).Hash.ToLowerInvariant()
   [IO.File]::WriteAllText("$msi.sha256", "$hash  $name.msi`n")

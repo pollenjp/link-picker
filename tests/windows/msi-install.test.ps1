@@ -1,6 +1,7 @@
 #Requires -Version 7
 # MSI (link-picker-windows-x64.msi) を、この runner のユーザーに本当に入れて確かめる (設計 2026-12-15 §12):
-#   1. 既定で入れる (/qn): ファイル・product・印・登録の値 (install が書く値と同じ)・ショートカット (install が置くものと同じ)
+#   1. 既定で入れる (/qn): link-picker install の古い写しを上書きし、ファイル・product・印・登録の値 (install が書く値と
+#      同じ)・ショートカット (install が置くものと同じ) を置く
 #   2. 同じ MSI をもう一度 /qn で入れても、0 で終わり、product は 1 つのまま
 #   3. MSI で入れたとき、install と uninstall は断る (入れた exe からも、zip の exe からも)
 #   4. 変える: ADDLOCAL=DesktopShortcut,UserPath REMOVE=StartMenuShortcut,Registration
@@ -63,7 +64,7 @@ function Test-Registered {
 
 # windows-msi.ps1 で、zip から別の MSI を作る (別のプロセスで流し、Step Summary には書かせない)
 function New-TestMsi([string] $Out, [string] $ProductVersion = '') {
-  $arguments = @('-NoProfile', '-File', (Join-Path $root '.github\scripts\windows-msi.ps1'), '-Zip', $Zip, '-Out', $Out)
+  $arguments = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $root '.github\scripts\windows-msi.ps1'), '-Zip', $Zip, '-Out', $Out)
   if ($ProductVersion) { $arguments += @('-ProductVersion', $ProductVersion) }
   $summary = $env:GITHUB_STEP_SUMMARY
   $env:GITHUB_STEP_SUMMARY = $null
@@ -122,9 +123,19 @@ try {
     $rebuildCode -ne [LinkPickerMsiTest]::GetProperty($Msi, 'ProductCode')
   ) "rebuild=$rebuildCode"
 
-  Write-Host '## 1. Default install (/qn)'
+  Write-Host '## 1. Default install (/qn), over an older copy of link-picker install'
+  # install を 2 度打った写しの形: 版の resource の無い exe で、更新日時が作成日時より後 (Windows Installer は、利用者の
+  # 直したファイルとみなす)。中身は MSI の exe と違えておく
+  New-Item -ItemType Directory -Force -Path $dir | Out-Null
+  Copy-Item -LiteralPath $zipExe -Destination $exe
+  $stream = [IO.File]::Open($exe, [IO.FileMode]::Append)
+  try { $stream.WriteByte(0) } finally { $stream.Dispose() }
+  (Get-Item -LiteralPath $exe).CreationTime = (Get-Date).AddDays(-2)
+  (Get-Item -LiteralPath $exe).LastWriteTime = (Get-Date).AddDays(-1)
   $rc = Invoke-Msi "/i `"$Msi`" /qn" '1-install'
   Check 'msiexec /i /qn exits 0' ($rc -eq 0) "exit=$rc"
+  $exeHash = if (Test-Path -LiteralPath $exe) { (Get-FileHash -LiteralPath $exe).Hash } else { '(none)' }
+  Check 'the MSI replaced the older copy of link-picker.exe' ($exeHash -eq (Get-FileHash -LiteralPath $zipExe).Hash) "hash=$exeHash"
   $files = @(Get-ChildItem -LiteralPath $dir -File -ErrorAction SilentlyContinue | ForEach-Object Name)
   Check 'the four files are in %LOCALAPPDATA%\Programs\link-picker' (Test-SameItems $files @('link-picker.exe', 'README.md', 'README.ja.md', 'LICENSE')) "files=$($files -join ', ')"
   $products = Get-Products
@@ -234,9 +245,10 @@ try {
 } finally {
   # 途中で落ちても、入れたものを外し、PATH と置いたものを戻す
   foreach ($product in (Get-Products)) {
-    Start-Process -FilePath 'msiexec.exe' -ArgumentList "/x $product /qn" -Wait -NoNewWindow
+    Start-Process -FilePath 'msiexec.exe' -ArgumentList "/x $product /qn /norestart" -Wait -NoNewWindow
   }
   Set-UserPathRaw $origUserPath
+  if (Test-Path -LiteralPath $dir) { Remove-Item -Recurse -Force -LiteralPath $dir }
   if (Test-Path -LiteralPath $stateDir) { Remove-Item -Recurse -Force -LiteralPath $stateDir }
   Remove-Item -Recurse -Force -LiteralPath "HKCU:\Software\link-picker-test\msi-$PID" -ErrorAction SilentlyContinue
   $logsInside = $LogDir.StartsWith($work, [StringComparison]::OrdinalIgnoreCase)

@@ -158,6 +158,31 @@ fn per_user_package_and_upgrades() {
 }
 
 #[test]
+fn only_the_user_s_registry_and_folders() {
+    // runner は管理者で流れるので、msiexec の試験ではマシン全体への書き込みに気づけない。ここで形を見る
+    let xml = source();
+    for tag in ["RegistryValue", "RemoveRegistryKey", "RegistrySearch"] {
+        for element in elements(&xml, tag) {
+            assert_eq!(element["Root"], "HKCU", "<{tag}> {element:?}");
+        }
+    }
+    let allowed = BTreeSet::from([
+        "TARGETDIR",
+        "LocalAppDataFolder",
+        "ProgramsFolder",
+        "INSTALLFOLDER",
+        "ProgramMenuFolder",
+        "DesktopFolder",
+    ]);
+    for directory in elements(&xml, "Directory") {
+        assert!(
+            allowed.contains(directory["Id"].as_str()),
+            "a folder outside the user's profile: {directory:?}"
+        );
+    }
+}
+
+#[test]
 fn features_and_levels() {
     let xml = source();
     let want = [
@@ -286,6 +311,16 @@ fn key_paths_are_markers() {
             "{id}: no file is a KeyPath"
         );
     }
+    // 版の resource の無い exe に File の表の版を書き、前からある版の無い写し (install の) をいつも上書きする
+    let exe = elements(block(&xml, "Component", "CoreComp"), "File")
+        .into_iter()
+        .find(|f| f["Id"] == "LinkPickerExe")
+        .expect("the exe");
+    assert_eq!(exe["DefaultVersion"], "$(var.ProductVersion).0");
+    assert_eq!(
+        exe["DefaultLanguage"], "1033",
+        "ICE60: a versioned file has a language"
+    );
     // 印のキーは MSI を外すときに消え、覚えた置き場所は同じ値から読む
     let removed = one(block(&xml, "Component", "CoreComp"), "RemoveRegistryKey");
     assert_eq!(

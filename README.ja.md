@@ -64,14 +64,15 @@ MSI にも exe にもコード署名はありません。MSI を開くと SmartS
 **HTTP** と **HTTPS** の既定を Link Picker にします。既定のブラウザを替えられるのはユーザーだけです (Windows はアプリに
 替えさせず、link-picker も替えようとしません)。
 
-- **黙って入れる。** `msiexec /i link-picker-windows-x64.msi /qn` で既定の部品を入れます。部品を選ぶなら
+- **黙って入れる。** `msiexec /i link-picker-windows-x64.msi /qn /norestart` で既定の部品を入れます。部品を選ぶなら
   `ADDLOCAL=Core,Registration,StartMenuShortcut,UserPath` (たとえば) を、ほかのフォルダに入れるなら
   `INSTALLFOLDER=<フォルダ>` を足します。PowerShell では
-  `Start-Process msiexec.exe -ArgumentList '/i link-picker-windows-x64.msi /qn' -Wait -PassThru` で、終わるのを待って
-  終了コードを受けます (0 か、再起動で終わるときは 3010)。
+  `Start-Process msiexec.exe -ArgumentList '/i link-picker-windows-x64.msi /qn /norestart' -Wait -PassThru` で、終わるのを
+  待って終了コードを受けます (0 か、link-picker の窓が exe を使っていて再起動で終わるときは 3010)。`/norestart` が無いと、
+  再起動の要る黙ったインストールは PC を再起動します。
 - **上げる。** 新しい版の MSI を入れると、入っている版と入れ替わり、選んだ部品と置き場所は残ります。先に設定の窓を閉じます。
 - **部品を変える。** **設定 → アプリ → インストールされているアプリ** の Link Picker の **変更** か、
-  `msiexec /i link-picker-windows-x64.msi ADDLOCAL=<足す部品> REMOVE=<外す部品>` で変えます。
+  `msiexec /i link-picker-windows-x64.msi /qn /norestart ADDLOCAL=<足す部品> REMOVE=<外す部品>` で変えます。
 - **`install` と混ぜたとき。** MSI で入れているときは、`link-picker install` と `link-picker uninstall` は何も変えずに断ります
   (入れる・上げる・外すのは MSI)。前に `link-picker install` で入れていた PC に MSI を入れると、MSI が同じフォルダ・同じ登録・
   同じショートカットを引き継ぎます。
@@ -127,7 +128,7 @@ exe を自分で作るなら、[作り方](#作り方) へ。
 ### 外す
 
 **MSI で入れたとき。** **設定 → アプリ → インストールされているアプリ** で Link Picker をアンインストールするか、入れた MSI で
-`msiexec /x link-picker-windows-x64.msi /qn` を打ちます。ファイル・登録・MSI のショートカット・`PATH` の項目を消し、設定と控え
+`msiexec /x link-picker-windows-x64.msi /qn /norestart` を打ちます。ファイル・登録・MSI のショートカット・`PATH` の項目を消し、設定と控え
 (`%APPDATA%\link-picker`) は、入れ直すときのために残します。もう入れないなら、そのフォルダは手で消します。
 
 **`install` で入れたとき。** `uninstall` を打ちます:
