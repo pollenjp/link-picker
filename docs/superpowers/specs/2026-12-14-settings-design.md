@@ -141,8 +141,9 @@
   - 無いフィールドは既定
 - **読む**
   - ファイルが無い・JSON の object でないときは、全部が既定
-  - object でないファイルは、`list` が file の設定に `ignored` と出す (次の書き込みで置き換える前に分かるように)
-  - 型の違う値・知らない値は、そのフィールドだけ既定にする
+  - object でないファイルは、`list` が file の設定に `broken` と出す (次の書き込みで置き換える前に分かるように)
+  - 型の違う値・知らない値は、そのフィールドだけ既定にし、`list` が `ignored` と出す
+  - 頭の BOM は飛ばし、UTF-8 でない字は置き換えて読む (読めない字のファイルは、object でないファイルと同じに扱う)
 - **書く**
   - 書く人 (コマンドと設定の窓) は、ファイルを読み、自分のフィールドを変え、知らないフィールドを残して書く
   - 同じフォルダの一時ファイルに書いてから、元のファイルの上に名前を替えて置く (読む人が半端なファイルを見ない)
@@ -201,7 +202,7 @@ link-picker --settings open-folder                 この exe のフォルダを
 {"v":1,"same":false,"settings":[{"name":"registered","kind":"system","wanted":"on","value":"off","default":null,"same":false,"state":"other-exe","detail":{"exe":"C:\\other\\link-picker.exe"},"where":"HKCU\\Software\\Clients\\StartMenuInternet\\LinkPicker"}]}
 ```
 
-- `state` は短い符号 (`ok`・`missing`・`ignored`・`other-exe`・`partial`・`foreign`・`not-default`・`unreadable`)
+- `state` は短い符号 (`ok`・`missing`・`ignored`・`broken`・`other-exe`・`partial`・`foreign`・`not-default`・`unreadable`)
 - `same` と `wanted` は `check` だけに出る
 - `list --json` は `info` に控え・版・exe・settings.json の置き場所を足す
 - `browser.<行>` の `detail` には、行の見せる名前 (`label`) と、今その行があるか (`present`) を入れる
@@ -441,4 +442,10 @@ Link Picker の設定                                                   [_][x]
 | `install` はスタートメニューのショートカットを置き、試験の口があるときは既定のアプリの設定を開かない。`uninstall` は link-picker のショートカットを消し、`foreign` は残す | MSI の既定 (スタートメニューに置く) とそろえ、試験の CI で設定の画面を開かない |
 | 試験の口 `LINK_PICKER_TEST_REGISTRY` は CI の外でも効く。Windows の試験の窓の試験だけは `CI` があるときに流す | 手元の interop で本物の登録に触れずに試せる。窓はログオンごとに 1 つなので、机の上で利用者の窓を閉じない |
 | README の英語の図には英語の選ぶ窓を描き、設定の窓の図 (`readme-2-settings`) を足した。図の字は `src/text/` から写し、`--check` が突き合わせる | 英語版と日本語版の README が、それぞれの言語の窓を見せる |
+| exe のパスは長い名前 (`GetLongPathNameW`) にそろえる: 動いている exe・`install` が登録する写し・ショートカットの対象 (読むときは環境変数を広げた形で読む) (review) | 同じ exe を 8.3 の短い名前のパス (GitHub の runner の `%TEMP%` など) と長い名前のパスで比べても、同じと分かるように |
+| 試験の口 `LINK_PICKER_TEST_REGISTRY` があるのに使えない (空・空白と `\` だけ・Unicode でない) ときは、登録の読み書きと既定のブラウザの読みを誤りにし、本物のレジストリへ戻らない (review) | 渡し方の誤りで、毎日使う PC の本物の登録を替えないように |
+| 名前を替えた exe (`link-picker (1).exe` など) が置いたショートカットも、対象が動いている exe なら link-picker のものと読む (review) | ブラウザが重なった名前で落とした exe からも、`start-menu` を付け外しできるように |
+| settings.json の一時ファイルの名前にプロセスの ID を入れる (review) | mutex を待ちきれずに 2 つの書き手が並んでも、一時ファイルを分け合わない |
+| 設定の窓は、言語の選び場所の `CBN_SELCHANGE` の中で項目を詰め直さず、窓に `WM_APP + 2` を置いて後で替える。押せなくする部品にフォーカスがあれば、先に次の部品へ移す。部品を作れなかったときは、窓から `App` を外してから窓を閉じる (review) | 部品の通知の中で、その部品の中身を替えない。押せない部品にフォーカスが残るとキーが効かない。消えた `App` を窓の手続きが読まない |
+| Windows の試験は、一時フォルダを長い名前で作り、exe を待つ長さに上限を置き、窓の試験で起こした子は標準の入出力を持たせずに落とすと止める。名前を替えた exe と、空の試験の口 (CI だけ) の試験を足した (review) | runner の短い名前の `%TEMP%` で試験が外れない。落ちた試験が CI の job を 30 分止めない |
 | 手元の確かめは、cross build した exe を `WSLENV` で一時の `APPDATA`・`LOCALAPPDATA` と試験の口に向けて起こし、`--settings list --json` の置き場所が一時の所を指すのを確かめてから、file の設定・ショートカット・窓を試した。レジストリに書く試験は CI に任せた | 利用者が毎日使う PC の、本物の登録と既定のブラウザを変えない |

@@ -3,6 +3,7 @@
 
 pub mod window;
 
+use std::cell::Cell;
 use std::path::Path;
 use std::time::Duration;
 
@@ -63,22 +64,28 @@ pub fn run(args: &[String], lang: Lang) -> i32 {
 
 /// Windows の `System`。
 pub struct WinSystem {
-    lang: Lang,
+    lang: Cell<Lang>,
 }
 
 impl WinSystem {
     /// 作る (誤りの文は `lang` で出す)。
     pub fn new(lang: Lang) -> WinSystem {
-        WinSystem { lang }
+        WinSystem {
+            lang: Cell::new(lang),
+        }
     }
 
     /// 言語を替える (設定の窓で言語を変えたとき)。
-    pub fn set_lang(&mut self, lang: Lang) {
-        self.lang = lang;
+    pub fn set_lang(&self, lang: Lang) {
+        self.lang.set(lang);
+    }
+
+    fn lang(&self) -> Lang {
+        self.lang.get()
     }
 
     fn shortcut_path(&self) -> Result<std::path::PathBuf, String> {
-        shortcut::path().map_err(|e| e.message(self.lang))
+        shortcut::path().map_err(|e| e.message(self.lang()))
     }
 }
 
@@ -90,12 +97,12 @@ impl System for WinSystem {
     fn settings_where(&self) -> String {
         settings_path()
             .map(|p| display(&p))
-            .unwrap_or_else(|e| e.message(self.lang))
+            .unwrap_or_else(|e| e.message(self.lang()))
     }
 
     fn read_settings(&self) -> Result<Option<String>, String> {
-        let path = settings_path().map_err(|e| e.message(self.lang))?;
-        match std::fs::read_to_string(&path) {
+        let path = settings_path().map_err(|e| e.message(self.lang()))?;
+        match inventory::read_settings_text(&path) {
             Ok(text) => Ok(Some(text)),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
             Err(e) => Err(format!("{}: {e}", path.display())),
@@ -103,10 +110,11 @@ impl System for WinSystem {
     }
 
     fn write_settings(&self, text: &str) -> Result<(), String> {
-        let path = settings_path().map_err(|e| e.message(self.lang))?;
+        let path = settings_path().map_err(|e| e.message(self.lang()))?;
         let dir = path.parent().unwrap_or(Path::new("."));
         std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
-        let tmp = dir.join("settings.json.tmp");
+        // mutex を待ちきれずに 2 つの書き手が並んでも、一時ファイルを分け合わない
+        let tmp = dir.join(format!("settings.json.{}.tmp", std::process::id()));
         std::fs::write(&tmp, text).map_err(|e| format!("{}: {e}", tmp.display()))?;
         std::fs::rename(&tmp, &path).map_err(|e| format!("{}: {e}", path.display()))
     }
@@ -120,7 +128,10 @@ impl System for WinSystem {
     }
 
     fn reg_where(&self) -> String {
-        format!(r"HKCU\{}", reg::hkcu_path(CLIENT_KEY))
+        match reg::hkcu_path(CLIENT_KEY) {
+            Ok(path) => format!(r"HKCU\{path}"),
+            Err(e) => e,
+        }
     }
 
     fn read_reg(&self, key: &str, name: &str) -> Option<String> {
@@ -128,17 +139,17 @@ impl System for WinSystem {
     }
 
     fn register(&self, exe: &str) -> Result<(), String> {
-        let values = registration(exe).map_err(|e| cli_text::exe_not_quotable(self.lang, &e))?;
-        let result = reg::write_values(&values, self.lang);
+        let values = registration(exe).map_err(|e| cli_text::exe_not_quotable(self.lang(), &e))?;
+        let result = reg::write_values(&values, self.lang());
         shell::notify_assoc_changed();
         result
     }
 
     fn unregister(&self) -> Result<(), String> {
-        let failed: Vec<String> = reg::unregister(self.lang)
+        let failed: Vec<String> = reg::unregister(self.lang())
             .into_iter()
             .filter_map(|(what, removed)| match removed {
-                reg::Removal::Failed(e) => Some(cli_text::cannot_remove(self.lang, &what, &e)),
+                reg::Removal::Failed(e) => Some(cli_text::cannot_remove(self.lang(), &what, &e)),
                 _ => None,
             })
             .collect();
@@ -157,7 +168,7 @@ impl System for WinSystem {
     fn shortcut(&self) -> Result<ShortcutNow, String> {
         let path = self.shortcut_path()?;
         Ok(ShortcutNow {
-            state: shortcut::look(&path),
+            state: shortcut::look(&path, &self.exe()),
             path: display(&path),
         })
     }
@@ -201,7 +212,7 @@ impl System for WinSystem {
         let exe = self.exe();
         let dir = Path::new(&exe)
             .parent()
-            .ok_or_else(|| cli_text::no_exe_path(self.lang, &exe))?;
+            .ok_or_else(|| cli_text::no_exe_path(self.lang(), &exe))?;
         shell::open(&display(dir))
     }
 

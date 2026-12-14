@@ -82,25 +82,34 @@ pub fn current_desktop() -> Option<Guid> {
 /// 試験の口: あれば、登録のキーの読み書きと既定のブラウザの読みを `HKCU\<この値>` の下でする (設計 §13)。
 pub const TEST_REGISTRY: &str = "LINK_PICKER_TEST_REGISTRY";
 
-/// 試験の口のキー (前後の `\` を除く)。無い・空なら None。
-pub fn test_root() -> Option<String> {
-    let value = std::env::var(TEST_REGISTRY).ok()?;
-    let root = value.trim().trim_matches('\\').to_string();
-    (!root.is_empty()).then_some(root)
+/// 試験の口のキー (前後の `\` を除く)。口が無ければ None。
+///
+/// 口があるのに使えない (空・空白と `\` だけ・Unicode でない) ときは誤りにする。本物のレジストリへ戻らない。
+pub fn test_root() -> Result<Option<String>, String> {
+    let Some(raw) = std::env::var_os(TEST_REGISTRY) else {
+        return Ok(None);
+    };
+    raw.to_str()
+        .map(|v| v.trim().trim_matches('\\').to_string())
+        .filter(|root| !root.is_empty())
+        .map(Some)
+        .ok_or_else(|| {
+            format!("{TEST_REGISTRY} is set, but it is not the name of a key under HKCU: the real registry is left alone")
+        })
 }
 
-/// 登録のキーの HKCU からのパス (試験の口があれば、その下)。
-pub fn hkcu_path(key: &str) -> String {
-    match test_root() {
+/// 登録のキーの HKCU からのパス (試験の口があれば、その下)。口が使えなければ誤り。
+pub fn hkcu_path(key: &str) -> Result<String, String> {
+    Ok(match test_root()? {
         Some(root) => format!(r"{root}\{key}"),
         None => key.to_string(),
-    }
+    })
 }
 
 /// HKCU に値を書く。
 pub fn write_values(values: &[RegValue], lang: Lang) -> Result<(), String> {
     for v in values {
-        let path = hkcu_path(&v.key);
+        let path = hkcu_path(&v.key)?;
         let key = CURRENT_USER
             .create(&path)
             .map_err(|e| text::reg_cannot_create(lang, &path, &e.to_string()))?;
@@ -110,10 +119,10 @@ pub fn write_values(values: &[RegValue], lang: Lang) -> Result<(), String> {
     Ok(())
 }
 
-/// 登録の値を読む (試験の口があれば、その下)。無ければ None。
+/// 登録の値を読む (試験の口があれば、その下)。無い・口が使えなければ None。
 pub fn read_value(key: &str, name: &str) -> Option<String> {
     CURRENT_USER
-        .open(hkcu_path(key))
+        .open(hkcu_path(key).ok()?)
         .and_then(|k| k.get_string(name))
         .ok()
 }
@@ -123,7 +132,7 @@ pub fn read_value(key: &str, name: &str) -> Option<String> {
 /// シェルの問い合わせ (`IApplicationAssociationRegistration::QueryCurrentDefault`) で読む (COM を初期化した thread で
 /// 呼ぶ)。試験の口があれば、その下の `UserChoice` の `ProgId` を読む。
 pub fn default_progid(scheme: &str) -> Result<Option<String>, String> {
-    if let Some(root) = test_root() {
+    if let Some(root) = test_root()? {
         let key = format!(
             r"{root}\Software\Microsoft\Windows\Shell\Associations\UrlAssociations\{scheme}\UserChoice"
         );
@@ -168,6 +177,9 @@ pub enum Removal {
 
 /// 登録を消す。キーと値ごとに、見せる名前と結果を返す。
 pub fn unregister(lang: Lang) -> Vec<(String, Removal)> {
+    if let Err(e) = test_root() {
+        return vec![(TEST_REGISTRY.to_string(), Removal::Failed(e))];
+    }
     let mut out = Vec::new();
     let result = |r: windows::core::Result<()>| match r {
         Ok(()) => Removal::Done,
@@ -175,13 +187,13 @@ pub fn unregister(lang: Lang) -> Vec<(String, Removal)> {
         Err(e) => Removal::Failed(e.to_string()),
     };
     for key in [CLIENT_KEY, CLASS_KEY] {
-        let path = hkcu_path(key);
+        let path = hkcu_path(key).unwrap_or_default();
         out.push((
             format!(r"HKCU\{path}"),
             result(CURRENT_USER.remove_tree(&path)),
         ));
     }
-    let apps = hkcu_path(REGISTERED_APPS_KEY);
+    let apps = hkcu_path(REGISTERED_APPS_KEY).unwrap_or_default();
     let removed = CURRENT_USER
         .options()
         .read()

@@ -6,11 +6,12 @@ use std::path::{Path, PathBuf};
 use windows::Win32::System::Com::{
     CLSCTX_INPROC_SERVER, CoCreateInstance, IPersistFile, STGM_READ,
 };
-use windows::Win32::UI::Shell::{IShellLinkW, SLGP_RAWPATH, ShellLink};
+use windows::Win32::UI::Shell::{IShellLinkW, ShellLink};
 use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
 use windows::core::{HSTRING, Interface};
 
-use super::inventory::{EnvDirError, env_dir};
+use super::inventory::{EnvDirError, env_dir, long_path};
+use crate::browser::same_path;
 use crate::settings::engine::ShortcutState;
 
 /// ショートカットの名前。
@@ -41,7 +42,7 @@ fn shell_link() -> Result<IShellLinkW, String> {
         .map_err(|e| format!("ShellLink: {}", e.message()))
 }
 
-/// ショートカットの対象と引数。
+/// ショートカットの対象 (長い名前) と引数。
 fn read(path: &Path) -> Result<(String, String), String> {
     let link = shell_link()?;
     // SAFETY: 呼んでいる間だけ生きている buffer と文字列を渡す。
@@ -49,17 +50,21 @@ fn read(path: &Path) -> Result<(String, String), String> {
         let file: IPersistFile = link.cast().map_err(|e| e.message())?;
         file.Load(&HSTRING::from(path.as_os_str()), STGM_READ)
             .map_err(|e| e.message())?;
+        // 0: 環境変数を広げた、ふつうの形のパス
         let mut target = vec![0u16; 1024];
-        link.GetPath(&mut target, std::ptr::null_mut(), SLGP_RAWPATH.0 as u32)
+        link.GetPath(&mut target, std::ptr::null_mut(), 0)
             .map_err(|e| e.message())?;
         let mut args = vec![0u16; 1024];
         link.GetArguments(&mut args).map_err(|e| e.message())?;
-        Ok((text(&target), text(&args)))
+        let target = text(&target);
+        let target = long_path(Path::new(&target)).to_string_lossy().into_owned();
+        Ok((target, text(&args)))
     }
 }
 
-/// 今のようす。link-picker のものは `link-picker.exe` を `--settings` で起こすもの。
-pub fn look(path: &Path) -> ShortcutState {
+/// 今のようす。link-picker のものは、`link-picker.exe` か動いている exe (`this_exe`。名前を替えた exe から置いた
+/// ショートカットのため) を `--settings` で起こすもの。
+pub fn look(path: &Path, this_exe: &str) -> ShortcutState {
     if !path.exists() {
         return ShortcutState::Missing;
     }
@@ -70,7 +75,7 @@ pub fn look(path: &Path) -> ShortcutState {
         .file_name()
         .map(|f| f.to_string_lossy().to_ascii_lowercase())
         .unwrap_or_default();
-    if file == "link-picker.exe" && args.trim() == ARGS {
+    if args.trim() == ARGS && (file == "link-picker.exe" || same_path(&target, this_exe)) {
         ShortcutState::Ours { exe: target }
     } else {
         ShortcutState::Foreign(format!("{target} {args}").trim().to_string())

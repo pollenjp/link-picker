@@ -60,16 +60,20 @@ pub struct Parsed {
     pub not_object: bool,
 }
 
+/// JSON の object として読む (頭の BOM は飛ばす。PowerShell 5.1 の `Set-Content -Encoding UTF8` が付ける)。
+fn object(text: &str) -> Option<Map<String, Value>> {
+    serde_json::from_str::<Value>(text.trim_start_matches('\u{feff}'))
+        .ok()
+        .and_then(|v| v.as_object().cloned())
+}
+
 /// settings.json の中身を読む。`None` (ファイルが無い) は全部が既定。
 pub fn parse(text: Option<&str>) -> Parsed {
     let mut parsed = Parsed::default();
     let Some(text) = text else {
         return parsed;
     };
-    let Some(obj) = serde_json::from_str::<Value>(text)
-        .ok()
-        .and_then(|v| v.as_object().cloned())
-    else {
+    let Some(obj) = object(text) else {
         parsed.not_object = true;
         return parsed;
     };
@@ -113,10 +117,7 @@ fn string_list(v: &Value) -> Option<Vec<String>> {
 /// 書く中身。`old` (今の中身) の知らないフィールドと `v` を残し、知っているフィールドを `prefs` にする
 /// (既定の値は書かない)。`old` が object でなければ新しく作る。
 pub fn render(old: Option<&str>, prefs: &Prefs) -> String {
-    let mut obj: Map<String, Value> = old
-        .and_then(|t| serde_json::from_str::<Value>(t).ok())
-        .and_then(|v| v.as_object().cloned())
-        .unwrap_or_default();
+    let mut obj: Map<String, Value> = old.and_then(object).unwrap_or_default();
     obj.entry("v").or_insert(Value::from(1));
     match prefs.lang {
         LangChoice::Default => {
@@ -225,6 +226,15 @@ mod tests {
         assert_eq!(v[REMEMBER_LAST], false);
         assert!(v.get(LANG).is_none());
         assert_eq!(parse(Some(&text)).prefs, prefs);
+    }
+
+    #[test]
+    fn bom_is_skipped() {
+        let p = parse(Some("\u{feff}{\"lang\":\"ja\",\"x\":1}"));
+        assert!(!p.not_object);
+        assert_eq!(p.prefs.lang, LangChoice::Ja);
+        let text = render(Some("\u{feff}{\"x\":1}"), &Prefs::default());
+        assert_eq!(serde_json::from_str::<Value>(&text).unwrap()["x"], 1);
     }
 
     #[test]

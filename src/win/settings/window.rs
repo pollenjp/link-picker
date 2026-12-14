@@ -30,16 +30,16 @@ use windows::Win32::UI::WindowsAndMessaging::{
     BM_GETCHECK, BM_SETCHECK, BN_CLICKED, BS_AUTOCHECKBOX, BS_GROUPBOX, BS_PUSHBUTTON,
     CB_ADDSTRING, CB_GETCURSEL, CB_RESETCONTENT, CB_SETCURSEL, CBN_SELCHANGE, CBS_DROPDOWNLIST,
     CREATESTRUCTW, CS_HREDRAW, CS_VREDRAW, CreateWindowExW, DefWindowProcW, DestroyWindow,
-    DispatchMessageW, FindWindowW, GWLP_USERDATA, GetCursorPos, GetMessageW, GetWindowLongPtrW,
-    GetWindowRect, GetWindowTextLengthW, GetWindowTextW, HMENU, IDC_ARROW, IsDialogMessageW,
-    IsIconic, IsWindowVisible, LoadCursorW, MSG, MoveWindow, NONCLIENTMETRICSW, PostMessageW,
-    PostQuitMessage, RegisterClassExW, SPI_GETNONCLIENTMETRICS, SW_RESTORE, SW_SHOWNORMAL,
-    SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOZORDER, SendMessageW, SetForegroundWindow, SetWindowLongPtrW,
-    SetWindowPos, SetWindowTextW, ShowWindow, TranslateMessage, WA_INACTIVE, WINDOW_EX_STYLE,
-    WINDOW_STYLE, WM_ACTIVATE, WM_APP, WM_CLOSE, WM_COMMAND, WM_DESTROY, WM_DPICHANGED,
-    WM_NCCREATE, WM_NOTIFY, WM_SETFONT, WNDCLASSEXW, WS_CAPTION, WS_CHILD, WS_EX_CLIENTEDGE,
-    WS_EX_CONTROLPARENT, WS_GROUP, WS_MINIMIZEBOX, WS_OVERLAPPED, WS_SYSMENU, WS_TABSTOP,
-    WS_VISIBLE, WS_VSCROLL,
+    DispatchMessageW, FindWindowW, GWLP_USERDATA, GetCursorPos, GetMessageW, GetParent,
+    GetWindowLongPtrW, GetWindowRect, GetWindowTextLengthW, GetWindowTextW, HMENU, IDC_ARROW,
+    IsDialogMessageW, IsIconic, IsWindowVisible, LoadCursorW, MSG, MoveWindow, NONCLIENTMETRICSW,
+    PostMessageW, PostQuitMessage, RegisterClassExW, SPI_GETNONCLIENTMETRICS, SW_RESTORE,
+    SW_SHOWNORMAL, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOZORDER, SendMessageW, SetForegroundWindow,
+    SetWindowLongPtrW, SetWindowPos, SetWindowTextW, ShowWindow, TranslateMessage, WA_INACTIVE,
+    WINDOW_EX_STYLE, WINDOW_STYLE, WM_ACTIVATE, WM_APP, WM_CLOSE, WM_COMMAND, WM_DESTROY,
+    WM_DPICHANGED, WM_NCCREATE, WM_NEXTDLGCTL, WM_NOTIFY, WM_SETFONT, WNDCLASSEXW, WS_CAPTION,
+    WS_CHILD, WS_EX_CLIENTEDGE, WS_EX_CONTROLPARENT, WS_GROUP, WS_MINIMIZEBOX, WS_OVERLAPPED,
+    WS_SYSMENU, WS_TABSTOP, WS_VISIBLE, WS_VSCROLL,
 };
 use windows::core::{HSTRING, PCWSTR, PWSTR, w};
 
@@ -63,6 +63,8 @@ const EX_STYLE: WINDOW_EX_STYLE = WS_EX_CONTROLPARENT;
 
 /// 行のチェックの付け外し (`LVN_ITEMCHANGED` から、通知を返した後に扱う)。
 const WM_APP_ROW: u32 = WM_APP + 1;
+/// 言語を選んだ (`CBN_SELCHANGE` から、通知を返した後に扱う。扱うときに選び場所の項目を詰め直すため)。
+const WM_APP_LANG: u32 = WM_APP + 2;
 
 // STATIC の style (Win32_System_SystemServices の feature を入れずに済ませる)。
 const SS_NOPREFIX: u32 = 0x0080;
@@ -159,7 +161,7 @@ impl Controls {
 
 struct App {
     lang: Cell<Lang>,
-    sys: RefCell<WinSystem>,
+    sys: WinSystem,
     hwnd: Cell<HWND>,
     controls: Cell<Controls>,
     font: Cell<HFONT>,
@@ -173,9 +175,8 @@ struct App {
 
 impl App {
     fn with_ctx<T>(&self, f: impl FnOnce(&Ctx<'_>) -> T) -> T {
-        let sys = self.sys.borrow();
         let ctx = Ctx {
-            sys: &*sys,
+            sys: &self.sys,
             version: VERSION,
         };
         f(&ctx)
@@ -203,8 +204,17 @@ fn window_text(hwnd: HWND) -> String {
 }
 
 fn enable(hwnd: HWND, on: bool) {
-    // SAFETY: 自分の子の窓を押せる・押せないにするだけ。
-    let _ = unsafe { EnableWindow(hwnd, on) };
+    // SAFETY: 自分の子の窓を押せる・押せないにするだけ。押せなくする部品にフォーカスがあれば、先に次の部品へ移す
+    // (押せない部品にフォーカスが残ると、キーが効かなくなる)。
+    unsafe {
+        if !on
+            && GetFocus() == hwnd
+            && let Ok(parent) = GetParent(hwnd)
+        {
+            SendMessageW(parent, WM_NEXTDLGCTL, Some(WPARAM(0)), Some(LPARAM(0)));
+        }
+        let _ = EnableWindow(hwnd, on);
+    }
 }
 
 fn set_check(hwnd: HWND, on: bool) {
@@ -488,8 +498,10 @@ fn set_item_state(list: HWND, index: usize, state: u32, mask: u32) {
 /// 行を詰め直す (選んでいた行を選び直す)。
 fn fill_rows(app: &App, rows: &[RowItem]) {
     let list = app.controls.get().rows;
-    let keep = app.select_id.borrow_mut().take().or_else(|| {
-        selected_row(list).and_then(|i| app.rows.borrow().get(i).map(|r| r.id.clone()))
+    let wanted = app.select_id.borrow_mut().take();
+    let keep = wanted.or_else(|| {
+        let index = selected_row(list)?;
+        app.rows.borrow().get(index).map(|r| r.id.clone())
     });
     app.filling.set(true);
     send(list, LVM_DELETEALLITEMS, 0, 0);
@@ -608,7 +620,7 @@ fn change_lang(app: &App, choice: LangChoice) {
     });
     if now != app.lang.get() {
         app.lang.set(now);
-        app.sys.borrow_mut().set_lang(now);
+        app.sys.set_lang(now);
         apply_texts(app);
     }
     show_changes(app, &changes);
@@ -635,12 +647,16 @@ fn on_command(app: &App, wparam: WPARAM) {
     let code = hiword(wparam.0);
     if id == ID_LANG {
         if code == CBN_SELCHANGE {
-            let choice = match send(app.controls.get().lang, CB_GETCURSEL, 0, 0).0 {
-                0 => LangChoice::En,
-                1 => LangChoice::Ja,
-                _ => LangChoice::Default,
+            let index = send(app.controls.get().lang, CB_GETCURSEL, 0, 0).0;
+            // SAFETY: 自分の窓にメッセージを置くだけ。
+            let _ = unsafe {
+                PostMessageW(
+                    Some(app.hwnd.get()),
+                    WM_APP_LANG,
+                    WPARAM(index.max(0) as usize),
+                    LPARAM(0),
+                )
             };
-            change_lang(app, choice);
         }
         return;
     }
@@ -772,6 +788,15 @@ unsafe extern "system" fn window_proc(
             }
             WM_APP_ROW => {
                 on_row_checked(app, wparam.0, lparam.0 != 0);
+                LRESULT(0)
+            }
+            WM_APP_LANG => {
+                let choice = match wparam.0 {
+                    0 => LangChoice::En,
+                    1 => LangChoice::Ja,
+                    _ => LangChoice::Default,
+                };
+                change_lang(app, choice);
                 LRESULT(0)
             }
             WM_ACTIVATE => {
@@ -959,7 +984,7 @@ fn register_class(instance: HINSTANCE) -> windows::core::Result<()> {
 fn open(lang: Lang) -> windows::core::Result<()> {
     let app = Box::new(App {
         lang: Cell::new(lang),
-        sys: RefCell::new(WinSystem::new(lang)),
+        sys: WinSystem::new(lang),
         hwnd: Cell::new(HWND::default()),
         controls: Cell::new(Controls::default()),
         font: Cell::new(HFONT::default()),
@@ -995,7 +1020,15 @@ fn open(lang: Lang) -> windows::core::Result<()> {
             Some(&*app as *const App as *const core::ffi::c_void),
         )?;
         app.hwnd.set(hwnd);
-        let c = create_controls(hwnd, instance)?;
+        let c = match create_controls(hwnd, instance) {
+            Ok(c) => c,
+            Err(e) => {
+                // App はこの関数を出ると消えるので、窓から外してから窓を閉じる
+                SetWindowLongPtrW(hwnd, GWLP_USERDATA, 0);
+                let _ = DestroyWindow(hwnd);
+                return Err(e);
+            }
+        };
         app.controls.set(c);
         app.last_focus.set(c.close);
         apply_font(&app, dpi_of(hwnd));

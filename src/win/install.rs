@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use windows::Win32::Storage::FileSystem::{MOVEFILE_REPLACE_EXISTING, MoveFileExW};
 use windows::core::HSTRING;
 
-use super::inventory::{DIR_NAME, env_dir, state_dir};
+use super::inventory::{DIR_NAME, env_dir, long_path, self_exe, state_dir};
 use super::shell::notify_assoc_changed;
 use super::vdesk::Com;
 use super::{reg, shell, shortcut};
@@ -49,7 +49,7 @@ fn place_shortcut(exe: &str, log: &mut Vec<String>, lang: Lang) {
         }
     };
     let what = path.display().to_string();
-    if let ShortcutState::Foreign(target) = shortcut::look(&path) {
+    if let ShortcutState::Foreign(target) = shortcut::look(&path, exe) {
         log.push(text::shortcut_foreign(lang, &what, &target));
         return;
     }
@@ -65,7 +65,7 @@ fn remove_shortcut(log: &mut Vec<String>, lang: Lang) {
         return;
     };
     let what = path.display().to_string();
-    match shortcut::look(&path) {
+    match shortcut::look(&path, &self_exe()) {
         ShortcutState::Missing => log.push(text::not_there(lang, &what)),
         ShortcutState::Foreign(target) => log.push(text::shortcut_foreign(lang, &what, &target)),
         ShortcutState::Ours { .. } => match shortcut::remove(&path) {
@@ -92,19 +92,21 @@ pub fn install(lang: Lang) -> Result<String, String> {
             .map_err(|e| text::cannot_copy(lang, &target_text, &e.to_string()))?;
         log.push(text::copied(lang, &target_text));
     }
-    let exe = target.to_string_lossy().into_owned();
+    // 長い名前で登録する (短い名前のパスから起こしても、同じ exe と分かるように)
+    let exe = long_path(&target).to_string_lossy().into_owned();
     let values = registration(&exe).map_err(|e| text::exe_not_quotable(lang, &e))?;
     reg::write_values(&values, lang)?;
     notify_assoc_changed();
+    let path = |key: &str| reg::hkcu_path(key).unwrap_or_else(|_| key.to_string());
     log.push(text::registered(
         lang,
-        &reg::hkcu_path(CLIENT_KEY),
-        &reg::hkcu_path(CLASS_KEY),
-        &reg::hkcu_path(REGISTERED_APPS_KEY),
+        &path(CLIENT_KEY),
+        &path(CLASS_KEY),
+        &path(REGISTERED_APPS_KEY),
         APP_KEY,
     ));
     place_shortcut(&exe, &mut log, lang);
-    if reg::test_root().is_some() {
+    if std::env::var_os(reg::TEST_REGISTRY).is_some() {
         // 試験の口があるときは、設定の画面を開かない (設計 §13)
         log.push(text::test_not_opened(lang).to_string());
     } else if shell::open(&settings_uri()).is_ok() {

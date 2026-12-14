@@ -1,6 +1,11 @@
 //! この PC のブラウザ・profile の読み取りと、控えの読み書き。
 
-use std::path::PathBuf;
+use std::ffi::OsString;
+use std::os::windows::ffi::OsStringExt;
+use std::path::{Path, PathBuf};
+
+use windows::Win32::Storage::FileSystem::GetLongPathNameW;
+use windows::core::HSTRING;
 
 use super::lang::ui_lang;
 use super::reg;
@@ -51,11 +56,37 @@ pub fn env_dir(name: &str) -> Result<PathBuf, EnvDirError> {
     Ok(path)
 }
 
-/// 動いている exe のパス。
+/// パスの長い名前 (8.3 の短い名前を長い名前にする)。ファイルが無いなどで引けなければ、そのまま。
+///
+/// 同じ exe を、短い名前のパス (GitHub の runner の `%TEMP%` など) と長い名前のパスで比べても同じと分かるように、
+/// 登録とショートカットに書く exe と、比べる exe を、どれもこの形にそろえる。
+pub fn long_path(path: &Path) -> PathBuf {
+    let short = HSTRING::from(path.as_os_str());
+    let mut buf = vec![0u16; 512];
+    for _ in 0..2 {
+        // SAFETY: buffer の長さを渡し、要る長さが返れば広げて呼び直す。
+        let n = unsafe { GetLongPathNameW(&short, Some(&mut buf)) } as usize;
+        if n == 0 {
+            break;
+        }
+        if n < buf.len() {
+            return PathBuf::from(OsString::from_wide(&buf[..n]));
+        }
+        buf.resize(n + 1, 0);
+    }
+    path.to_path_buf()
+}
+
+/// 動いている exe のパス (長い名前)。
 pub fn self_exe() -> String {
     std::env::current_exe()
-        .map(|p| p.to_string_lossy().into_owned())
+        .map(|p| long_path(&p).to_string_lossy().into_owned())
         .unwrap_or_default()
+}
+
+/// 設定のファイルの中身。UTF-8 でない字は置き換えて読む (読めない字のファイルは、壊れたファイルとして扱う)。
+pub fn read_settings_text(path: &Path) -> std::io::Result<String> {
+    std::fs::read(path).map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
 }
 
 /// 選べるブラウザと、その profile。
@@ -116,7 +147,7 @@ pub fn settings_path() -> Result<PathBuf, EnvDirError> {
 pub fn load_prefs() -> Prefs {
     let text = settings_path()
         .ok()
-        .and_then(|path| std::fs::read_to_string(path).ok());
+        .and_then(|path| read_settings_text(&path).ok());
     file::parse(text.as_deref()).prefs
 }
 

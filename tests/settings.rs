@@ -5,22 +5,52 @@
 //! 窓を使うので、`CI` があるときだけ流す (机の上で流すと、利用者の窓を前に出して閉じてしまう)。
 #![cfg(windows)]
 
+use std::ffi::OsString;
+use std::io::Read;
+use std::os::windows::ffi::OsStringExt;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output};
+use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
 use serde_json::Value;
 use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
+use windows::Win32::Storage::FileSystem::GetLongPathNameW;
 use windows::Win32::UI::WindowsAndMessaging::{
     EnumWindows, FindWindowW, GetClassNameW, PostMessageW, WM_CLOSE,
 };
-use windows::core::{BOOL, PCWSTR, w};
+use windows::core::{BOOL, HSTRING, PCWSTR, w};
 use windows_registry::CURRENT_USER;
 
 const EXE: &str = env!("CARGO_BIN_EXE_link-picker");
 const TEST_REGISTRY: &str = "LINK_PICKER_TEST_REGISTRY";
 const CLASS_KEY: &str = r"Software\Classes\LinkPickerURL";
 const CLIENT_KEY: &str = r"Software\Clients\StartMenuInternet\LinkPicker";
+
+/// exe を待つ長さの上限 (止まった exe が CI の job を止めないように)。
+const EXE_TIMEOUT: Duration = Duration::from_secs(60);
+
+/// パスの長い名前 (GitHub の runner の `%TEMP%` は 8.3 の短い名前になっている)。
+fn long_path(path: &Path) -> PathBuf {
+    let mut buf = vec![0u16; 1024];
+    // SAFETY: buffer の長さを渡すだけ。
+    let n = unsafe { GetLongPathNameW(&HSTRING::from(path.as_os_str()), Some(&mut buf)) } as usize;
+    if n == 0 || n >= buf.len() {
+        return path.to_path_buf();
+    }
+    PathBuf::from(OsString::from_wide(&buf[..n]))
+}
+
+/// 起こした子のプロセス。落とすと、まだ動いていれば止める。
+struct Running(Child);
+
+impl Drop for Running {
+    fn drop(&mut self) {
+        if matches!(self.0.try_wait(), Ok(None)) {
+            let _ = self.0.kill();
+            let _ = self.0.wait();
+        }
+    }
+}
 
 /// 一時フォルダと一時のキー。落とすと消す。
 struct Sandbox {
@@ -31,7 +61,7 @@ struct Sandbox {
 impl Sandbox {
     fn new(name: &str) -> Sandbox {
         let id = format!("{name}-{}", std::process::id());
-        let dir = std::env::temp_dir().join(format!("link-picker-test-{id}"));
+        let dir = long_path(&std::env::temp_dir()).join(format!("link-picker-test-{id}"));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(dir.join("appdata").join("link-picker")).unwrap();
         std::fs::create_dir_all(dir.join("localappdata")).unwrap();
@@ -75,15 +105,29 @@ impl Sandbox {
     }
 
     fn run_exe(&self, exe: &Path, args: &[&str]) -> (i32, String) {
-        let Output { status, stdout, .. } = self
-            .command(exe)
-            .args(args)
-            .output()
-            .expect("the exe starts");
-        (
-            status.code().unwrap_or(-1),
-            String::from_utf8_lossy(&stdout).into_owned(),
-        )
+        let mut child = Running(
+            self.command(exe)
+                .args(args)
+                .stdin(Stdio::null())
+                .stdout(Stdio::piped())
+                .stderr(Stdio::null())
+                .spawn()
+                .expect("the exe starts"),
+        );
+        let mut stdout = child.0.stdout.take().unwrap();
+        let reader = std::thread::spawn(move || {
+            let mut text = Vec::new();
+            let _ = stdout.read_to_end(&mut text);
+            String::from_utf8_lossy(&text).into_owned()
+        });
+        let mut status = None;
+        let ended = wait_for(EXE_TIMEOUT, || {
+            status = child.0.try_wait().unwrap();
+            status.is_some()
+        });
+        assert!(ended, "{exe:?} {args:?} did not end within {EXE_TIMEOUT:?}");
+        let out = reader.join().unwrap();
+        (status.unwrap().code().unwrap_or(-1), out)
     }
 
     fn run(&self, args: &[&str]) -> (i32, String) {
@@ -298,6 +342,13 @@ fn install_then_uninstall() {
     assert_eq!(code, 0, "{out}");
     let (code, out) = s.run_exe(&installed, &["uninstall"]);
     assert_eq!(code, 0, "{out}");
+    // 動いていた exe は %TEMP% へ動いて残るので、ここで消す
+    if let Some(moved) = out
+        .lines()
+        .find_map(|l| l.strip_prefix("Moved the running exe: "))
+    {
+        let _ = std::fs::remove_file(moved.trim());
+    }
     assert!(!installed.exists(), "{out}");
     assert!(!s.shortcut_path().exists(), "{out}");
     assert!(!s.settings_path().exists(), "{out}");
@@ -305,6 +356,59 @@ fn install_then_uninstall() {
         s.reg_value(&format!(r"{CLASS_KEY}\shell\open\command"), ""),
         None
     );
+}
+
+#[test]
+fn renamed_exe_manages_its_shortcut() {
+    let s = Sandbox::new("renamed");
+    let renamed = s.dir.join("link-picker (1).exe");
+    std::fs::copy(EXE, &renamed).unwrap();
+    let (code, out) = s.run_exe(&renamed, &["--settings", "set", "start-menu", "on"]);
+    assert_eq!(code, 0, "{out}");
+    assert_eq!(
+        s.run_exe(&renamed, &["--settings", "check", "start-menu=on"])
+            .0,
+        0
+    );
+    let (code, out) = s.run_exe(&renamed, &["--settings", "set", "start-menu", "off"]);
+    assert_eq!(code, 0, "{out}");
+    assert!(!s.shortcut_path().exists());
+}
+
+#[test]
+fn blank_test_hook_refuses() {
+    // 空の口で本物のレジストリに書かないことを確かめる。書いてしまう誤りがあれば本物の登録を替えるので、CI だけで流す
+    if std::env::var_os("CI").is_none() {
+        eprintln!(
+            "skipped: runs only where CI is set (a regression would write the real registration)"
+        );
+        return;
+    }
+    let real = || {
+        CURRENT_USER
+            .open(format!(r"{CLASS_KEY}\shell\open\command"))
+            .and_then(|k| k.get_string(""))
+            .ok()
+    };
+    let before = real();
+    let s = Sandbox::new("blankhook");
+    for blank in ["", "  ", r"\"] {
+        let (code, out) = s
+            .command(Path::new(EXE))
+            .env(TEST_REGISTRY, blank)
+            .args(["--settings", "set", "registered", "on"])
+            .output()
+            .map(|o| {
+                (
+                    o.status.code().unwrap_or(-1),
+                    String::from_utf8_lossy(&o.stdout).into_owned(),
+                )
+            })
+            .unwrap();
+        assert_eq!(code, 1, "{blank:?}: {out}");
+        assert!(out.contains(TEST_REGISTRY), "{blank:?}: {out}");
+        assert_eq!(real(), before, "{blank:?}: the real registration changed");
+    }
 }
 
 #[test]
@@ -382,16 +486,28 @@ fn settings_window_is_single() {
         return;
     }
     let s = Sandbox::new("window");
-    let mut first = s.command(Path::new(EXE)).spawn().unwrap();
+    // 子は標準の入出力を持たない (落ちたときに残った子が、step の出力を開いたままにしないように)。落とすと止める
+    let quiet = |args: &[&str]| {
+        Running(
+            s.command(Path::new(EXE))
+                .args(args)
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .spawn()
+                .unwrap(),
+        )
+    };
+    let mut first = quiet(&[]);
     assert!(
         wait_for(Duration::from_secs(15), || find_window().is_some()),
         "the settings window did not open"
     );
-    let mut second = s.command(Path::new(EXE)).arg("--settings").spawn().unwrap();
+    let mut second = quiet(&["--settings"]);
     let mut second_status = None;
     assert!(
         wait_for(Duration::from_secs(15), || {
-            second_status = second.try_wait().unwrap();
+            second_status = second.0.try_wait().unwrap();
             second_status.is_some()
         }),
         "the second process did not end"
@@ -404,7 +520,7 @@ fn settings_window_is_single() {
     let mut first_status = None;
     assert!(
         wait_for(Duration::from_secs(15), || {
-            first_status = first.try_wait().unwrap();
+            first_status = first.0.try_wait().unwrap();
             first_status.is_some()
         }),
         "the settings window did not close"
