@@ -1,7 +1,12 @@
 //! レジストリの読み書き。
 
-use windows::Win32::Foundation::ERROR_FILE_NOT_FOUND;
-use windows::core::{Error, HRESULT};
+use windows::Win32::Foundation::{ERROR_FILE_NOT_FOUND, ERROR_NO_ASSOCIATION};
+use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance, CoTaskMemFree};
+use windows::Win32::UI::Shell::{
+    AL_EFFECTIVE, AT_URLPROTOCOL, ApplicationAssociationRegistration,
+    IApplicationAssociationRegistration,
+};
+use windows::core::{Error, HRESULT, HSTRING};
 use windows_registry::{CURRENT_USER, Key, LOCAL_MACHINE};
 
 use super::wide::expand_env;
@@ -74,44 +79,127 @@ pub fn current_desktop() -> Option<Guid> {
     Some(Guid::from_bytes_le(id)).filter(|g| !g.is_nil())
 }
 
+/// 試験の口: あれば、登録のキーの読み書きと既定のブラウザの読みを `HKCU\<この値>` の下でする (設計 §13)。
+pub const TEST_REGISTRY: &str = "LINK_PICKER_TEST_REGISTRY";
+
+/// 試験の口のキー (前後の `\` を除く)。無い・空なら None。
+pub fn test_root() -> Option<String> {
+    let value = std::env::var(TEST_REGISTRY).ok()?;
+    let root = value.trim().trim_matches('\\').to_string();
+    (!root.is_empty()).then_some(root)
+}
+
+/// 登録のキーの HKCU からのパス (試験の口があれば、その下)。
+pub fn hkcu_path(key: &str) -> String {
+    match test_root() {
+        Some(root) => format!(r"{root}\{key}"),
+        None => key.to_string(),
+    }
+}
+
 /// HKCU に値を書く。
 pub fn write_values(values: &[RegValue], lang: Lang) -> Result<(), String> {
     for v in values {
+        let path = hkcu_path(&v.key);
         let key = CURRENT_USER
-            .create(&v.key)
-            .map_err(|e| text::reg_cannot_create(lang, &v.key, &e.to_string()))?;
+            .create(&path)
+            .map_err(|e| text::reg_cannot_create(lang, &path, &e.to_string()))?;
         key.set_string(&v.name, &v.data)
-            .map_err(|e| text::reg_cannot_write(lang, &v.key, &v.name, &e.to_string()))?;
+            .map_err(|e| text::reg_cannot_write(lang, &path, &v.name, &e.to_string()))?;
     }
     Ok(())
+}
+
+/// 登録の値を読む (試験の口があれば、その下)。無ければ None。
+pub fn read_value(key: &str, name: &str) -> Option<String> {
+    CURRENT_USER
+        .open(hkcu_path(key))
+        .and_then(|k| k.get_string(name))
+        .ok()
+}
+
+/// `scheme` (`http`・`https`) の今の既定の ProgID。
+///
+/// シェルの問い合わせ (`IApplicationAssociationRegistration::QueryCurrentDefault`) で読む (COM を初期化した thread で
+/// 呼ぶ)。試験の口があれば、その下の `UserChoice` の `ProgId` を読む。
+pub fn default_progid(scheme: &str) -> Result<Option<String>, String> {
+    if let Some(root) = test_root() {
+        let key = format!(
+            r"{root}\Software\Microsoft\Windows\Shell\Associations\UrlAssociations\{scheme}\UserChoice"
+        );
+        return Ok(CURRENT_USER
+            .open(&key)
+            .and_then(|k| k.get_string("ProgId"))
+            .ok());
+    }
+    // SAFETY: COM を初期化した thread で呼ぶ。返った文字列は CoTaskMemFree で放す。
+    unsafe {
+        let assoc: IApplicationAssociationRegistration = CoCreateInstance(
+            &ApplicationAssociationRegistration,
+            None,
+            CLSCTX_INPROC_SERVER,
+        )
+        .map_err(|e| e.message())?;
+        match assoc.QueryCurrentDefault(&HSTRING::from(scheme), AT_URLPROTOCOL, AL_EFFECTIVE) {
+            Ok(progid) => {
+                let text = progid.to_string().ok();
+                CoTaskMemFree(Some(progid.0 as *const core::ffi::c_void));
+                Ok(text.filter(|t| !t.is_empty()))
+            }
+            Err(e) if e.code() == HRESULT::from(ERROR_NO_ASSOCIATION) => Ok(None),
+            Err(e) => Err(e.message()),
+        }
+    }
 }
 
 fn is_not_found(e: &Error) -> bool {
     e.code() == HRESULT::from(ERROR_FILE_NOT_FOUND)
 }
 
-/// 登録を消す。消したもの・無かったもの・消せなかったものを 1 行ずつ返す。
-pub fn remove_registration(lang: Lang) -> Vec<String> {
-    let mut log = Vec::new();
+/// 消した結果。
+pub enum Removal {
+    /// 消した。
+    Done,
+    /// 無かった。
+    NotThere,
+    /// 消せなかった (わけ)。
+    Failed(String),
+}
+
+/// 登録を消す。キーと値ごとに、見せる名前と結果を返す。
+pub fn unregister(lang: Lang) -> Vec<(String, Removal)> {
+    let mut out = Vec::new();
+    let result = |r: windows::core::Result<()>| match r {
+        Ok(()) => Removal::Done,
+        Err(e) if is_not_found(&e) => Removal::NotThere,
+        Err(e) => Removal::Failed(e.to_string()),
+    };
     for key in [CLIENT_KEY, CLASS_KEY] {
-        let what = format!(r"HKCU\{key}");
-        match CURRENT_USER.remove_tree(key) {
-            Ok(()) => log.push(text::removed(lang, &what)),
-            Err(e) if is_not_found(&e) => log.push(text::not_there(lang, &what)),
-            Err(e) => log.push(text::cannot_remove(lang, &what, &e.to_string())),
-        }
+        let path = hkcu_path(key);
+        out.push((
+            format!(r"HKCU\{path}"),
+            result(CURRENT_USER.remove_tree(&path)),
+        ));
     }
+    let apps = hkcu_path(REGISTERED_APPS_KEY);
     let removed = CURRENT_USER
         .options()
         .read()
         .write()
-        .open(REGISTERED_APPS_KEY)
+        .open(&apps)
         .and_then(|k| k.remove_value(APP_KEY));
-    let what = text::reg_value(lang, REGISTERED_APPS_KEY, APP_KEY);
-    match removed {
-        Ok(()) => log.push(text::removed(lang, &what)),
-        Err(e) if is_not_found(&e) => log.push(text::not_there(lang, &what)),
-        Err(e) => log.push(text::cannot_remove(lang, &what, &e.to_string())),
-    }
-    log
+    out.push((text::reg_value(lang, &apps, APP_KEY), result(removed)));
+    out
+}
+
+/// 登録を消す。消したもの・無かったもの・消せなかったものを 1 行ずつ返す。
+pub fn remove_registration(lang: Lang) -> Vec<String> {
+    unregister(lang)
+        .into_iter()
+        .map(|(what, removed)| match removed {
+            Removal::Done => text::removed(lang, &what),
+            Removal::NotThere => text::not_there(lang, &what),
+            Removal::Failed(e) => text::cannot_remove(lang, &what, &e),
+        })
+        .collect()
 }

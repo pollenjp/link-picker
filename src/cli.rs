@@ -24,9 +24,14 @@ pub enum Command {
     Help,
     /// 版を出す。
     Version,
+    /// `--settings` (後ろの引数)。
+    Settings(Vec<String>),
     /// 引数なし。
     NoArgs,
 }
+
+/// 設定のスイッチ (最初の引数のときだけ効く)。
+pub const SETTINGS: &str = "--settings";
 
 /// 引数の誤り。
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -81,6 +86,9 @@ pub fn parse(args: &[String], raw_command_line: Option<&str>) -> Result<Command,
             None => args[1..].join(" "),
         };
         return validate_url(&url).map(Command::Pick).map_err(CliError::Url);
+    }
+    if first == SETTINGS {
+        return Ok(Command::Settings(args[1..].to_vec()));
     }
     let command = match first.as_str() {
         "--list" | "list" => Command::List,
@@ -176,6 +184,14 @@ mod tests {
         assert_eq!(parse(&args(&["-h"]), None), Ok(Command::Help));
         assert_eq!(parse(&args(&["--help"]), None), Ok(Command::Help));
         assert_eq!(parse(&args(&["--version"]), None), Ok(Command::Version));
+        assert_eq!(
+            parse(&args(&["--settings"]), None),
+            Ok(Command::Settings(vec![]))
+        );
+        assert_eq!(
+            parse(&args(&["--settings", "set", "lang", "ja"]), None),
+            Ok(Command::Settings(args(&["set", "lang", "ja"])))
+        );
         assert_eq!(
             parse(&args(&["https://e.com"]), None),
             Ok(Command::Pick("https://e.com".to_string()))

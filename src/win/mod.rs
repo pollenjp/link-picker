@@ -4,9 +4,13 @@ mod console;
 mod install;
 mod inventory;
 mod lang;
+mod mutex;
 mod open;
 mod picker;
 mod reg;
+mod settings;
+mod shell;
+mod shortcut;
 mod vdesk;
 mod wide;
 mod wins;
@@ -38,7 +42,8 @@ pub fn main() -> i32 {
         .map(|a| a.to_string_lossy().into_owned())
         .collect();
     let raw = wide::command_line();
-    let lang = lang::ui_lang();
+    let prefs = inventory::load_prefs();
+    let lang = inventory::resolve_lang(&prefs);
     match cli::parse(&args, raw.as_deref()) {
         Ok(Command::List) => {
             let _com = vdesk::Com::init();
@@ -57,7 +62,8 @@ pub fn main() -> i32 {
             console::message_box(None, &format!("{}\n\n{}", version(), usage(lang)), false);
             0
         }
-        Ok(Command::Pick(url)) => picker::run(url, lang),
+        Ok(Command::Settings(rest)) => settings::run(&rest, lang),
+        Ok(Command::Pick(url)) => picker::run(url, lang, &prefs),
         Ok(Command::Install) => report(install::install(lang)),
         Ok(Command::Uninstall) => report(install::uninstall(lang)),
         Err(e) => {

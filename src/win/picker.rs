@@ -50,6 +50,7 @@ use crate::model::{
     BrowserRow, DesktopRow, browser_rows, choice_for, desktop_row_for_digit, desktop_rows,
     initial_row, row_for_digit,
 };
+use crate::settings::file::Prefs;
 use crate::text::Lang;
 use crate::text::picker::{self as text, FOCUS_MARK};
 
@@ -105,6 +106,7 @@ enum Outcome {
 
 struct App {
     lang: Lang,
+    remember_last: bool,
     url: String,
     browsers: Vec<Browser>,
     rows: Vec<BrowserRow>,
@@ -686,25 +688,33 @@ fn open_selected(app: &App, vdm: Option<&Vdm>) -> Result<(), String> {
         start: app.start.get(),
         vdm,
     })?;
-    inventory::save_state(&choice_for(row, &app.browsers));
+    if app.remember_last {
+        inventory::save_state(&choice_for(row, &app.browsers));
+    }
     Ok(())
 }
 
-/// 選ぶ窓を出して開く。終了コードを返す。
-pub fn run(url: String, lang: Lang) -> i32 {
+/// 選ぶ窓を出して開く。終了コードを返す。`prefs` の並び・隠す行・控えを効かせる。
+pub fn run(url: String, lang: Lang, prefs: &Prefs) -> i32 {
     let _com = Com::init();
     let browsers = inventory::browsers();
     if browsers.is_empty() {
         console::message_box(None, text::no_browsers(lang), true);
         return 1;
     }
-    let rows = browser_rows(&browsers, &[], &[]);
-    let initial = initial_row(&rows, &browsers, inventory::load_state().as_ref());
+    let rows = browser_rows(&browsers, &prefs.order, &prefs.hidden);
+    let last = if prefs.remember_last {
+        inventory::load_state()
+    } else {
+        None
+    };
+    let initial = initial_row(&rows, &browsers, last.as_ref());
     let desktops = reg::desktops();
     let registry_current = reg::current_desktop();
     let vdm = Vdm::new();
     let app = App {
         lang,
+        remember_last: prefs.remember_last,
         url,
         desktop_rows: RefCell::new(desktop_rows(&desktops, registry_current, lang)),
         browsers,

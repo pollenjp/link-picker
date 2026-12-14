@@ -2,6 +2,7 @@
 
 use std::path::PathBuf;
 
+use super::lang::ui_lang;
 use super::reg;
 use super::vdesk::Vdm;
 use super::wins;
@@ -9,6 +10,7 @@ use crate::browser::{Browser, collect_browsers};
 use crate::listing::{WindowInfo, format_listing};
 use crate::profile::parse_local_state;
 use crate::register::APP_KEY;
+use crate::settings::file::{self, Prefs};
 use crate::state::{Choice, parse_state, state_json};
 use crate::text::Lang;
 use crate::text::cli as text;
@@ -93,16 +95,39 @@ pub fn listing(lang: Lang) -> String {
     )
 }
 
-/// 控えのフォルダ (`%APPDATA%\link-picker`)。
+/// 控えと設定のフォルダ (`%APPDATA%\link-picker`)。
 pub fn state_dir() -> Option<PathBuf> {
     env_dir("APPDATA")
         .ok()
         .map(|appdata| appdata.join(DIR_NAME))
 }
 
+/// 控えのファイル (`%APPDATA%\link-picker\state.json`)。
+pub fn state_path() -> Option<PathBuf> {
+    state_dir().map(|dir| dir.join("state.json"))
+}
+
+/// 設定のファイル (`%APPDATA%\link-picker\settings.json`)。
+pub fn settings_path() -> Result<PathBuf, EnvDirError> {
+    Ok(env_dir("APPDATA")?.join(DIR_NAME).join("settings.json"))
+}
+
+/// 設定の値 (読めなければ既定)。
+pub fn load_prefs() -> Prefs {
+    let text = settings_path()
+        .ok()
+        .and_then(|path| std::fs::read_to_string(path).ok());
+    file::parse(text.as_deref()).prefs
+}
+
+/// 言語 (設定の `lang`、`default` なら Windows の表示言語)。
+pub fn resolve_lang(prefs: &Prefs) -> Lang {
+    file::resolve_lang(prefs.lang, ui_lang())
+}
+
 /// 前に選んだもの。
 pub fn load_state() -> Option<Choice> {
-    let text = std::fs::read_to_string(state_dir()?.join("state.json")).ok()?;
+    let text = std::fs::read_to_string(state_path()?).ok()?;
     parse_state(&text)
 }
 

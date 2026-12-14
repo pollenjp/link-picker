@@ -1,18 +1,19 @@
-//! 置く (`install`) と外す (`uninstall`)。書くのは HKCU と自分のフォルダだけ。
+//! 置く (`install`) と外す (`uninstall`)。書くのは HKCU と自分のフォルダ、スタートメニューのショートカットだけ。
 
 use std::path::{Path, PathBuf};
 
 use windows::Win32::Storage::FileSystem::{MOVEFILE_REPLACE_EXISTING, MoveFileExW};
-use windows::Win32::UI::Shell::{SHCNE_ASSOCCHANGED, SHCNF_IDLIST, SHChangeNotify, ShellExecuteW};
-use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
-use windows::core::{HSTRING, PCWSTR, w};
+use windows::core::HSTRING;
 
 use super::inventory::{DIR_NAME, env_dir, state_dir};
-use super::reg;
+use super::shell::notify_assoc_changed;
+use super::vdesk::Com;
+use super::{reg, shell, shortcut};
 use crate::browser::same_path;
 use crate::register::{
     APP_KEY, CLASS_KEY, CLIENT_KEY, REGISTERED_APPS_KEY, registration, settings_uri,
 };
+use crate::settings::engine::ShortcutState;
 use crate::text::Lang;
 use crate::text::cli as text;
 
@@ -37,30 +38,46 @@ fn is_same_file(a: &Path, b: &Path) -> bool {
     }
 }
 
-fn notify_assoc_changed() {
-    // SAFETY: 関連付けが変わったことを shell に知らせるだけ。
-    unsafe { SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST, None, None) };
-}
-
-/// 既定のアプリの設定画面で自分のページを開く。開けたら true。
-fn open_settings() -> bool {
-    let uri = HSTRING::from(settings_uri());
-    // SAFETY: 文字列は呼んでいる間だけ生きていればよい。
-    let result = unsafe {
-        ShellExecuteW(
-            None,
-            w!("open"),
-            &uri,
-            PCWSTR::null(),
-            PCWSTR::null(),
-            SW_SHOWNORMAL,
-        )
+/// スタートメニューに、`exe` を `--settings` で起こすショートカットを置く。link-picker のものでない同じ名前の
+/// ショートカットがあれば置かない。
+fn place_shortcut(exe: &str, log: &mut Vec<String>, lang: Lang) {
+    let path = match shortcut::path() {
+        Ok(path) => path,
+        Err(e) => {
+            log.push(text::shortcut_skipped(lang, &e.message(lang)));
+            return;
+        }
     };
-    result.0 as isize > 32
+    let what = path.display().to_string();
+    if let ShortcutState::Foreign(target) = shortcut::look(&path) {
+        log.push(text::shortcut_foreign(lang, &what, &target));
+        return;
+    }
+    match shortcut::place(&path, exe) {
+        Ok(()) => log.push(text::shortcut_placed(lang, &what)),
+        Err(e) => log.push(text::shortcut_not_placed(lang, &what, &e)),
+    }
 }
 
-/// exe を置き場所に写し、HKCU に登録して、既定のアプリの設定を開く。
+/// link-picker のスタートメニューのショートカットを消す (link-picker のものでなければ残す)。
+fn remove_shortcut(log: &mut Vec<String>, lang: Lang) {
+    let Ok(path) = shortcut::path() else {
+        return;
+    };
+    let what = path.display().to_string();
+    match shortcut::look(&path) {
+        ShortcutState::Missing => log.push(text::not_there(lang, &what)),
+        ShortcutState::Foreign(target) => log.push(text::shortcut_foreign(lang, &what, &target)),
+        ShortcutState::Ours { .. } => match shortcut::remove(&path) {
+            Ok(()) => log.push(text::removed(lang, &what)),
+            Err(e) => log.push(text::cannot_remove(lang, &what, &e)),
+        },
+    }
+}
+
+/// exe を置き場所に写し、HKCU に登録し、スタートメニューにショートカットを置いて、既定のアプリの設定を開く。
 pub fn install(lang: Lang) -> Result<String, String> {
+    let _com = Com::init();
     let dir = install_dir(lang)?;
     let target = dir.join(EXE_NAME);
     let current = current_exe(lang)?;
@@ -81,12 +98,16 @@ pub fn install(lang: Lang) -> Result<String, String> {
     notify_assoc_changed();
     log.push(text::registered(
         lang,
-        CLIENT_KEY,
-        CLASS_KEY,
-        REGISTERED_APPS_KEY,
+        &reg::hkcu_path(CLIENT_KEY),
+        &reg::hkcu_path(CLASS_KEY),
+        &reg::hkcu_path(REGISTERED_APPS_KEY),
         APP_KEY,
     ));
-    if open_settings() {
+    place_shortcut(&exe, &mut log, lang);
+    if reg::test_root().is_some() {
+        // 試験の口があるときは、設定の画面を開かない (設計 §13)
+        log.push(text::test_not_opened(lang).to_string());
+    } else if shell::open(&settings_uri()).is_ok() {
         log.push(text::opened_default_apps(lang).to_string());
     } else {
         log.push(text::could_not_open_default_apps(lang, &settings_uri()));
@@ -94,10 +115,12 @@ pub fn install(lang: Lang) -> Result<String, String> {
     Ok(log.join("\n"))
 }
 
-/// 登録を消し、控えと置いた exe を消す。
+/// 登録を消し、スタートメニューのショートカット・控えと設定・置いた exe を消す。
 pub fn uninstall(lang: Lang) -> Result<String, String> {
+    let _com = Com::init();
     let mut log = reg::remove_registration(lang);
     notify_assoc_changed();
+    remove_shortcut(&mut log, lang);
 
     if let Some(state) = state_dir() {
         let what = state.display().to_string();

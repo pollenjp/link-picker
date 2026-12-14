@@ -11,9 +11,12 @@ pub fn usage(lang: Lang) -> String {
 Usage:
   link-picker <URL>      shows the window to pick a browser profile and a desktop, and opens the URL there
   link-picker --list     prints the browsers, profiles, desktops and browser windows it finds
-  link-picker install    copies itself to %LOCALAPPDATA%\\Programs\\link-picker, registers that copy and opens
-                         the default apps settings
-  link-picker uninstall  removes the registration, the saved choice and the copy
+  link-picker --settings …
+                         the settings (link-picker --settings help)
+  link-picker install    copies itself to %LOCALAPPDATA%\\Programs\\link-picker, registers that copy, adds
+                         Link Picker to the Start menu and opens the default apps settings
+  link-picker uninstall  removes the registration, the Start menu shortcut, the settings, the saved choice
+                         and the copy
   link-picker --help     prints this usage
   link-picker --version  prints the version
 
@@ -23,8 +26,11 @@ In PowerShell, add `| Out-String` to wait for it and see its output (it is a GUI
 使い方:
   link-picker <URL>      開くブラウザ・profile と desktop を選ぶ窓を出して開く
   link-picker --list     見つけたブラウザ・profile・desktop・ブラウザの窓を出す
-  link-picker install    %LOCALAPPDATA%\\Programs\\link-picker に置いて登録し、既定のアプリの設定を開く
-  link-picker uninstall  登録を消し、置いた exe と控えを消す
+  link-picker --settings …
+                         設定 (link-picker --settings help)
+  link-picker install    %LOCALAPPDATA%\\Programs\\link-picker に置いて登録し、スタートメニューに置いて、
+                         既定のアプリの設定を開く
+  link-picker uninstall  登録・スタートメニューのショートカット・設定と控え・置いた exe を消す
   link-picker --help     この使い方を出す
   link-picker --version  版を出す
 
@@ -270,6 +276,50 @@ pub fn could_not_open_default_apps(lang: Lang, uri: &str) -> String {
         Lang::Ja => format!(
             "既定のアプリの設定を開けなかった。設定 → アプリ → 既定のアプリ で Link Picker を選ぶ ({uri})"
         ),
+    }
+}
+
+/// ショートカットを置いた。
+pub fn shortcut_placed(lang: Lang, path: &str) -> String {
+    match lang {
+        Lang::En => {
+            format!("Placed the Start menu shortcut (it opens the settings window): {path}")
+        }
+        Lang::Ja => format!("スタートメニューのショートカット (設定の窓を開く) を置いた: {path}"),
+    }
+}
+
+/// ショートカットを置けなかった。
+pub fn shortcut_not_placed(lang: Lang, path: &str, error: &str) -> String {
+    match lang {
+        Lang::En => format!("Could not place the Start menu shortcut {path}: {error}"),
+        Lang::Ja => format!("スタートメニューのショートカット {path} を置けなかった: {error}"),
+    }
+}
+
+/// link-picker のものでないショートカットを残した。
+pub fn shortcut_foreign(lang: Lang, path: &str, target: &str) -> String {
+    match lang {
+        Lang::En => format!("Left alone: {path} is not link-picker's ({target})"),
+        Lang::Ja => format!("残した: {path} は link-picker のものでない ({target})"),
+    }
+}
+
+/// ショートカットの置き場所が分からないので飛ばした。
+pub fn shortcut_skipped(lang: Lang, error: &str) -> String {
+    match lang {
+        Lang::En => format!("Skipped the Start menu shortcut, whose folder is unknown: {error}"),
+        Lang::Ja => {
+            format!("置き場所が分からないので、スタートメニューのショートカットを飛ばした: {error}")
+        }
+    }
+}
+
+/// 試験の口があるので、設定の画面を開かなかった。
+pub fn test_not_opened(lang: Lang) -> &'static str {
+    match lang {
+        Lang::En => "Did not open the default apps settings: LINK_PICKER_TEST_REGISTRY is set",
+        Lang::Ja => "LINK_PICKER_TEST_REGISTRY があるので、既定のアプリの設定を開かなかった",
     }
 }
 
