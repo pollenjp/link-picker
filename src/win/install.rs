@@ -11,7 +11,8 @@ use super::vdesk::Com;
 use super::{reg, shell, shortcut};
 use crate::browser::same_path;
 use crate::register::{
-    APP_KEY, CLASS_KEY, CLIENT_KEY, REGISTERED_APPS_KEY, registration, settings_uri,
+    APP_KEY, CLASS_KEY, CLIENT_KEY, MSI_INSTALL_DIR, MSI_KEY, REGISTERED_APPS_KEY, registration,
+    settings_uri,
 };
 use crate::settings::engine::ShortcutState;
 use crate::text::Lang;
@@ -25,6 +26,16 @@ fn install_dir(lang: Lang) -> Result<PathBuf, String> {
         .map_err(|e| e.message(lang))?
         .join("Programs")
         .join(DIR_NAME))
+}
+
+/// MSI で入れていれば、その置き場所 (印の値 `InstallDir`。試験の口があれば、その下で読む)。
+///
+/// MSI で入れたものは MSI が上げ・変え・外す (設計 2026-12-15 §8)。`install` と `uninstall` は、そのフォルダと登録に
+/// 触れずに断る。
+fn msi_install_dir() -> Option<String> {
+    reg::read_value(MSI_KEY, MSI_INSTALL_DIR)
+        .map(|dir| dir.trim().trim_end_matches('\\').to_string())
+        .filter(|dir| !dir.is_empty())
 }
 
 fn current_exe(lang: Lang) -> Result<PathBuf, String> {
@@ -76,7 +87,11 @@ fn remove_shortcut(log: &mut Vec<String>, lang: Lang) {
 }
 
 /// exe を置き場所に写し、HKCU に登録し、スタートメニューにショートカットを置いて、既定のアプリの設定を開く。
+/// MSI で入れていれば、何もせずに断る。
 pub fn install(lang: Lang) -> Result<String, String> {
+    if let Some(dir) = msi_install_dir() {
+        return Err(text::install_left_to_msi(lang, &dir));
+    }
     let _com = Com::init();
     let dir = install_dir(lang)?;
     let target = dir.join(EXE_NAME);
@@ -117,8 +132,11 @@ pub fn install(lang: Lang) -> Result<String, String> {
     Ok(log.join("\n"))
 }
 
-/// 登録を消し、スタートメニューのショートカット・控えと設定・置いた exe を消す。
+/// 登録を消し、スタートメニューのショートカット・控えと設定・置いた exe を消す。MSI で入れていれば、何もせずに断る。
 pub fn uninstall(lang: Lang) -> Result<String, String> {
+    if let Some(dir) = msi_install_dir() {
+        return Err(text::uninstall_left_to_msi(lang, &dir));
+    }
     let _com = Com::init();
     let mut log = reg::remove_registration(lang);
     notify_assoc_changed();

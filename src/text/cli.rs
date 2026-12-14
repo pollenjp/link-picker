@@ -20,6 +20,7 @@ Usage:
   link-picker --help     prints this usage
   link-picker --version  prints the version
 
+Where the MSI installer installed link-picker, install and uninstall refuse: use the MSI instead.
 In PowerShell, add `| Out-String` to wait for it and see its output (it is a GUI program)."
             .to_string(),
         Lang::Ja => "\
@@ -34,6 +35,7 @@ In PowerShell, add `| Out-String` to wait for it and see its output (it is a GUI
   link-picker --help     この使い方を出す
   link-picker --version  版を出す
 
+MSI のインストーラーで入れたときは、install と uninstall は断る (MSI を使う)。
 PowerShell で出力を受けるときは `| Out-String` を付ける (GUI の exe なので、そのままだと待たない)。"
             .to_string(),
     }
@@ -343,6 +345,38 @@ pub fn choose_default_again(lang: Lang) -> &'static str {
     }
 }
 
+/// MSI で入れているので、`install` を断る。
+pub fn install_left_to_msi(lang: Lang, dir: &str) -> String {
+    match lang {
+        Lang::En => format!(
+            "Not done: link-picker is installed with its MSI installer, in {dir}\n\
+             To update it, run a newer MSI. To add or remove its parts, use Modify in Settings → Apps → Installed apps \
+             (Link Picker). To register it again, use the settings (link-picker --settings set registered on)"
+        ),
+        Lang::Ja => format!(
+            "しなかった: link-picker は MSI のインストーラーで {dir} に入っている\n\
+             上げるときは新しい MSI を入れる。部品を足す・外すときは、設定 → アプリ → インストールされているアプリ の \
+             Link Picker の「変更」を使う。登録し直すときは設定を使う (link-picker --settings set registered on)"
+        ),
+    }
+}
+
+/// MSI で入れているので、`uninstall` を断る。
+pub fn uninstall_left_to_msi(lang: Lang, dir: &str) -> String {
+    match lang {
+        Lang::En => format!(
+            "Not done: link-picker is installed with its MSI installer, in {dir}\n\
+             Uninstall it in Settings → Apps → Installed apps (Link Picker), or with msiexec /x and the MSI you \
+             installed. The settings and the saved choice in %APPDATA%\\link-picker stay"
+        ),
+        Lang::Ja => format!(
+            "しなかった: link-picker は MSI のインストーラーで {dir} に入っている\n\
+             外すときは、設定 → アプリ → インストールされているアプリ の Link Picker の「アンインストール」か、入れた MSI \
+             で msiexec /x を使う。設定と控え (%APPDATA%\\link-picker) は残る"
+        ),
+    }
+}
+
 /// 動いている exe を動かせない。
 pub fn cannot_move_running(lang: Lang, aside: &str, error: &str, dir: &str) -> String {
     match lang {
@@ -381,5 +415,21 @@ mod tests {
         );
         assert!(usage(Lang::En).starts_with("Usage:"));
         assert!(usage(Lang::Ja).starts_with("使い方:"));
+    }
+
+    #[test]
+    fn msi_refusals_name_the_folder() {
+        let dir = r"C:\Users\a b\AppData\Local\Programs\link-picker";
+        for lang in [Lang::En, Lang::Ja] {
+            for text in [
+                install_left_to_msi(lang, dir),
+                uninstall_left_to_msi(lang, dir),
+            ] {
+                assert!(text.contains(dir), "{text}");
+                assert!(text.contains("MSI"), "{text}");
+            }
+        }
+        assert!(uninstall_left_to_msi(Lang::En, dir).contains(r"%APPDATA%\link-picker stay"));
+        assert!(install_left_to_msi(Lang::Ja, dir).contains("「変更」"));
     }
 }
