@@ -1,8 +1,10 @@
 name: ci
 
-# Windows (MSVC) で fmt・clippy・test・release build をして exe を artifact に上げ、Linux で nix の devShell の
-# cargo test と x86_64-pc-windows-gnu への cross build、flake.lock の猶予を確かめる。
-# 文書だけの変更では流さない (Windows の job は時間がかかる)。README の図は readme-images.yml が確かめる。
+# Windows (MSVC) で fmt・clippy・test・release build をし、Release の zip と MSI を作って、MSI を入れる・変える・上げる・
+# 外すを試し、zip と MSI を artifact に上げる。Linux で nix の devShell の cargo test と x86_64-pc-windows-gnu への cross
+# build、flake.lock の猶予を確かめる。
+# 文書だけの変更では流さない (Windows の job は時間がかかる)。README の図は readme-images.yml、Release の本文は
+# release-notes.yml が確かめる。
 on:
   push:
     branches: [main]
@@ -22,8 +24,9 @@ permissions:
 
 jobs:
   windows:
-    name: windows (msvc)
-    runs-on: windows-latest
+    name: windows (msvc, zip, msi)
+    # MSI を作る WiX Toolset v3.14 がある image を名指しする
+    runs-on: windows-2025
     # 固まったジョブが Actions の分をふさがないようにする (既定は 360 分)
     timeout-minutes: 30
     steps:
@@ -48,10 +51,55 @@ jobs:
       - name: build (release)
         run: cargo build --locked --release
 
+      # .cargo/config.toml が C runtime を静的につなぐ: Visual C++ の再頒布パッケージの無い Windows でも exe が起きる
+      - name: no Visual C++ runtime among the imports
+        shell: pwsh
+        run: |
+          $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -property installationPath
+          $dumpbin = Get-ChildItem "$vs\VC\Tools\MSVC\*\bin\Hostx64\x64\dumpbin.exe" | Select-Object -First 1
+          $imports = & $dumpbin.FullName /nologo /dependents target/release/link-picker.exe
+          $imports
+          if ($imports -match 'vcruntime|msvcp|api-ms-win-crt') { throw 'link-picker.exe imports the Visual C++ runtime' }
+
+      # release.yml と同じ script (tag を打つ前に試す)
+      - name: zip
+        shell: pwsh
+        run: .github/scripts/windows-dist.ps1 -Exe target/release/link-picker.exe -Out dist
+
+      - name: msi (WiX v3 and its ICE checks)
+        shell: pwsh
+        run: .github/scripts/windows-msi.ps1 -Zip dist/link-picker-windows-x64.zip -Out dist
+
+      - name: sha256sum -c
+        shell: bash
+        working-directory: dist
+        run: sha256sum -c link-picker-windows-x64.zip.sha256 link-picker-windows-x64.msi.sha256
+
+      # runner のユーザーに本当に入れて外す (tests/windows/msi-install.test.ps1 の頭)
+      - name: msi tests (install, modify, upgrade, uninstall)
+        shell: pwsh
+        run: >-
+          tests/windows/msi-install.test.ps1
+          -Msi dist/link-picker-windows-x64.msi -Zip dist/link-picker-windows-x64.zip -LogDir msi-logs
+
+      - name: msiexec logs (when the msi tests fail)
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: msiexec-logs
+          path: msi-logs/
+          if-no-files-found: ignore
+          retention-days: 14
+
+      # PR を手で試すため (exe も MSI も署名が無い)
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: link-picker-windows-x64
-          path: target/release/link-picker.exe
+          path: |
+            dist/link-picker-windows-x64.zip
+            dist/link-picker-windows-x64.zip.sha256
+            dist/link-picker-windows-x64.msi
+            dist/link-picker-windows-x64.msi.sha256
           if-no-files-found: error
 
   linux:

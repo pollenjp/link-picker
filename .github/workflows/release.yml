@@ -1,0 +1,131 @@
+name: release
+
+# tag v<版> か v<版>-<pre-release> (v0.1.0-rc.1 など) を push すると、Windows の zip と MSI (.sha256 付き) を作って試し、
+# CHANGELOG.md のその版の節を本文にした下書きの Release を作る。下書きは人が中身を見てから公開する。
+# tag・Cargo.toml の版・CHANGELOG.md の節がそろわなければ、notes の job で落ちて、build も下書きもしない。
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  notes:
+    name: release notes
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: notes
+        run: |
+          mkdir notes
+          bash .github/scripts/release-notes.sh "${GITHUB_REF_NAME}" >notes/notes.md
+          cat notes/notes.md
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-notes
+          path: notes/notes.md
+          if-no-files-found: error
+
+  # ci.yml の windows の job と同じ作り方と試験で、下書きに付ける zip と MSI そのものを試す
+  windows:
+    name: windows zip and msi
+    needs: notes
+    # MSI を作る WiX Toolset v3.14 がある image を名指しする
+    runs-on: windows-2025
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: toolchain (rust-toolchain.toml)
+        run: rustup toolchain install
+
+      - name: build (release)
+        run: cargo build --locked --release
+
+      - name: no Visual C++ runtime among the imports
+        shell: pwsh
+        run: |
+          $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -property installationPath
+          $dumpbin = Get-ChildItem "$vs\VC\Tools\MSVC\*\bin\Hostx64\x64\dumpbin.exe" | Select-Object -First 1
+          $imports = & $dumpbin.FullName /nologo /dependents target/release/link-picker.exe
+          $imports
+          if ($imports -match 'vcruntime|msvcp|api-ms-win-crt') { throw 'link-picker.exe imports the Visual C++ runtime' }
+
+      - name: zip
+        shell: pwsh
+        run: .github/scripts/windows-dist.ps1 -Exe target/release/link-picker.exe -Out dist
+
+      - name: msi (WiX v3 and its ICE checks)
+        shell: pwsh
+        run: .github/scripts/windows-msi.ps1 -Zip dist/link-picker-windows-x64.zip -Out dist
+
+      - name: sha256sum -c
+        shell: bash
+        working-directory: dist
+        run: sha256sum -c link-picker-windows-x64.zip.sha256 link-picker-windows-x64.msi.sha256
+
+      - name: msi tests (install, modify, upgrade, uninstall)
+        shell: pwsh
+        run: >-
+          tests/windows/msi-install.test.ps1
+          -Msi dist/link-picker-windows-x64.msi -Zip dist/link-picker-windows-x64.zip -LogDir msi-logs
+
+      - name: msiexec logs (when the msi tests fail)
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: msiexec-logs
+          path: msi-logs/
+          if-no-files-found: ignore
+          retention-days: 14
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: windows-dist
+          path: |
+            dist/link-picker-windows-x64.zip
+            dist/link-picker-windows-x64.zip.sha256
+            dist/link-picker-windows-x64.msi
+            dist/link-picker-windows-x64.msi.sha256
+          if-no-files-found: error
+
+  release:
+    name: draft release
+    needs: [notes, windows]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: windows-dist
+          path: dist
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-notes
+          path: notes
+
+      - name: sha256sum -c
+        working-directory: dist
+        run: sha256sum -c link-picker-windows-x64.zip.sha256 link-picker-windows-x64.msi.sha256
+
+      # pre-release の tag (v0.1.0-rc.1 など) には pre-release の印も付ける (誤って公開しても、最新の Release にならない)
+      - name: draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          ls -l dist
+          prerelease=()
+          if [[ ${GITHUB_REF_NAME} == *-* ]]; then prerelease=(--prerelease); fi
+          gh release create "${GITHUB_REF_NAME}" dist/* --repo "${GITHUB_REPOSITORY}" --draft --verify-tag \
+            --title "${GITHUB_REF_NAME}" --notes-file notes/notes.md "${prerelease[@]}"
