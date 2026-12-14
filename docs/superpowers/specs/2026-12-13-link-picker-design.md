@@ -242,6 +242,7 @@
   - `windows-latest` で fmt・clippy・test・MSVC の release build をし、exe を artifact に上げる
   - Linux の job で flake の lock の猶予を `flake-lock-age check` で見張り、devShell で `cargo test` と GNU の cross build を通す
   - どの job も GitHub の runner で流す (public な repo なので、fork からの PR のコードを動かす self-hosted runner は使わない)
+  - README の動く SVG とその alt が、作る script (`docs/images/make_readme_svgs.py`) の出力と合うかを `readme-images` の workflow で見る
 - 依存の crate は公開から 7 日を過ぎた版だけを Cargo.lock に置く
 
 ## 確かめ

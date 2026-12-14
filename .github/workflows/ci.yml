@@ -2,7 +2,7 @@ name: ci
 
 # Windows (MSVC) で fmt・clippy・test・release build をして exe を artifact に上げ、Linux で nix の devShell の
 # cargo test と x86_64-pc-windows-gnu への cross build、flake.lock の猶予を確かめる。
-# 文書だけの変更では流さない (Windows の runner は分の消費が重い)。
+# 文書だけの変更では流さない (Windows の job は時間がかかる)。README の図は readme-images.yml が確かめる。
 on:
   push:
     branches: [main]
