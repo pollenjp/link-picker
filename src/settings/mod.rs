@@ -4,6 +4,7 @@
 //! Windows の側は `engine::System` を作り、コマンドと窓をこの上で動かす。
 
 pub mod catalog;
+pub mod cli;
 pub mod engine;
 #[cfg(test)]
 pub mod fake;

@@ -4,6 +4,7 @@
 
 pub mod cli;
 pub mod picker;
+pub mod settings;
 
 /// 字の言語。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
