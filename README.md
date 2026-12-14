@@ -22,6 +22,7 @@ by default the link opens on that desktop.
 - **Keys.** ↑↓, Tab, digits, Enter and Esc. The profile you used last comes selected, so Enter alone opens the link.
 - **Settings.** A settings window, and the same settings from the command line: the registration, the language
   (English or Japanese), the rows to show and their order, and more.
+- **An installer.** A per-user MSI, with no administrator rights, or a zip, with their SHA-256 checksums.
 
 ## Requirements
 
@@ -34,21 +35,75 @@ by default the link opens on that desktop.
 
 ## Install
 
-There is no release yet: releases, with SHA-256 checksums, will follow. Until then, take the exe that CI builds for
-each push to `main`, the artifact `link-picker-windows-x64`. With the [GitHub CLI](https://cli.github.com/) (`gh`,
-signed in with `gh auth login`), in PowerShell:
+Take the installer, `link-picker-windows-x64.msi`, or the zip, `link-picker-windows-x64.zip`, from the
+[latest release](https://github.com/pollenjp/link-picker/releases/latest), with its `.sha256` file. With the
+[GitHub CLI](https://cli.github.com/) (`gh`), in PowerShell:
 
 ```powershell
-$run = gh run list --repo pollenjp/link-picker --workflow ci --branch main --event push --status success --limit 1 --json databaseId --jq '.[0].databaseId'
-gh run download $run --repo pollenjp/link-picker --name link-picker-windows-x64 --dir "$env:TEMP\link-picker-$run"
-& "$env:TEMP\link-picker-$run\link-picker.exe" install | Out-String
+gh release download --repo pollenjp/link-picker --pattern 'link-picker-windows-x64.msi*' --dir "$env:TEMP\link-picker"
+cd "$env:TEMP\link-picker"
 ```
 
-`--event push` keeps out the runs of pull requests, whose exe nobody has reviewed yet. GitHub keeps artifacts for 90
-days: if the newest one has expired, build the exe yourself.
+For the zip, write `link-picker-windows-x64.zip*` instead, and its name below. Check the file against its SHA-256 before
+you open it, and stop if they differ:
+
+```powershell
+$f = 'link-picker-windows-x64.msi'
+$want = (Get-Content "$f.sha256" -Raw).Split(' ')[0]
+if ((Get-FileHash $f -Algorithm SHA256).Hash -ne $want) { throw "SHA-256 differs: $f" }
+```
+
+On Linux or WSL, `sha256sum -c link-picker-windows-x64.msi.sha256` does the same.
+
+Neither the MSI nor the exe is code-signed. SmartScreen may stop the MSI when you open it ("Windows protected your PC":
+**More info**, then **Run anyway**), and where Smart App Control is on, Windows may not run it at all.
+
+### With the installer (MSI)
+
+Open `link-picker-windows-x64.msi` and choose the parts. It installs for your user only, with no administrator rights,
+into `%LOCALAPPDATA%\Programs\link-picker` (or a folder you choose).
+
+| Part (name for `ADDLOCAL`) | Default | What it does |
+| --- | --- | --- |
+| Link Picker (`Core`) | always | `link-picker.exe`, the READMEs and the license |
+| Register as a browser (`Registration`) | on | registers link-picker for your user, with the keys that `install` writes ([below](#with-the-zip)) |
+| Start menu shortcut (`StartMenuShortcut`) | on | Link Picker in the Start menu, which opens the [settings](#settings) window |
+| Desktop shortcut (`DesktopShortcut`) | off | the same shortcut on the desktop |
+| Add to PATH (`UserPath`) | off | the folder in your user `PATH`, for `link-picker --settings` in a terminal |
+
+Then make it your default browser: open Link Picker from the Start menu, click **Open default apps settings**, and
+choose Link Picker for **HTTP** and **HTTPS** there. Only you can change the default browser: Windows does not let apps
+do it, and link-picker does not try.
+
+- **Silently.** `msiexec /i link-picker-windows-x64.msi /qn` installs the default parts. Add
+  `ADDLOCAL=Core,Registration,StartMenuShortcut,UserPath` (for example) to choose them, and
+  `INSTALLFOLDER=<folder>` for another folder. In PowerShell,
+  `Start-Process msiexec.exe -ArgumentList '/i link-picker-windows-x64.msi /qn' -Wait -PassThru` waits for it and gives
+  its exit code: 0, or 3010 when a restart finishes it.
+- **Updates.** Run the MSI of a newer version: it replaces the installed one, and keeps the parts you chose and the
+  folder. Close the settings window first.
+- **Parts.** Change them with **Modify** in **Settings → Apps → Installed apps** (Link Picker), or with
+  `msiexec /i link-picker-windows-x64.msi ADDLOCAL=<parts to add> REMOVE=<parts to remove>`.
+- **Together with `install`.** With the MSI installed, `link-picker install` and `link-picker uninstall` refuse and
+  change nothing: the MSI installs, updates and removes link-picker. The MSI takes over what `link-picker install` put
+  in place before: the same folder, the same registration and the same shortcut.
+- **Together with the settings.** The MSI restores the parts you chose when it repairs or updates link-picker, and
+  removes them when it uninstalls it. If you turn on, in the settings, the registration or the Start menu shortcut
+  after you left that part out of the MSI, the MSI does not know of it: turn it off in the settings before you
+  uninstall, or add the part with **Modify**.
+
+### With the zip
+
+Unblock the zip, extract it, and run `install`:
+
+```powershell
+Unblock-File .\link-picker-windows-x64.zip
+Expand-Archive .\link-picker-windows-x64.zip -DestinationPath .
+& .\link-picker-windows-x64\link-picker.exe install | Out-String
+```
 
 Then, on the page of **Settings** that `install` opens (Default apps → Link Picker), choose Link Picker for **HTTP** and
-**HTTPS**. Only you can change the default browser: Windows does not let apps do it, and link-picker does not try.
+**HTTPS**.
 
 `install`
 
@@ -61,7 +116,7 @@ Then, on the page of **Settings** that `install` opens (Default apps → Link Pi
 - and opens `ms-settings:defaultapps?registeredAppUser=LinkPicker`.
 
 link-picker is a GUI program, so PowerShell does not wait for it: add `| Out-String` to wait for it and to see what it
-prints in order. The exe is not code-signed.
+prints in order.
 
 To build the exe yourself, see [Build](#build).
 
@@ -92,17 +147,23 @@ Click a link in an app. link-picker's window comes up at the cursor, in front, o
 
 ### Uninstall
 
+**Installed with the MSI.** Uninstall Link Picker in **Settings → Apps → Installed apps**, or with
+`msiexec /x link-picker-windows-x64.msi /qn` and the MSI you installed. It removes the files, the registration, its
+shortcuts and its `PATH` entry, and keeps the settings and the saved choice (`%APPDATA%\link-picker`), for when you
+install link-picker again. Delete that folder by hand if you do not.
+
+**Installed with `install`.** Run `uninstall`:
+
 ```powershell
 & "$env:LOCALAPPDATA\Programs\link-picker\link-picker.exe" uninstall | Out-String
 ```
 
 It removes the registration, link-picker's Start menu shortcut, the settings and the saved choice
-(`%APPDATA%\link-picker`) and the copy of the exe (`%LOCALAPPDATA%\Programs\link-picker`). Then choose your default
-browser again in **Settings → Apps → Default apps**.
+(`%APPDATA%\link-picker`) and the copy of the exe (`%LOCALAPPDATA%\Programs\link-picker`). A running exe cannot delete
+itself, so the copy that runs `uninstall` first moves itself to `%TEMP%\link-picker-uninstalled-<process ID>.exe`, and
+stays there until you delete it. So does the folder you extracted the zip to.
 
-A running exe cannot delete itself, so the copy that runs `uninstall` first moves itself to
-`%TEMP%\link-picker-uninstalled-<process ID>.exe`, and stays there until you delete it. So does the folder you
-downloaded the artifact to.
+Then choose your default browser again in **Settings → Apps → Default apps**.
 
 ### Commands
 
@@ -111,7 +172,7 @@ downloaded the artifact to.
 | `link-picker <URL>` | shows the window for an `http` or `https` URL (Windows starts it as `link-picker --single-argument <URL>`) |
 | `link-picker --list` | prints, and changes nothing: the browsers with their profiles, the desktops, the current desktop, and the browser windows with the profile and the desktop of each (not their titles). It prints the email addresses of signed-in profiles too: remove them before you share the output |
 | `link-picker --settings …` | reads and changes the settings: see [Settings](#settings) |
-| `link-picker install`, `link-picker uninstall` | see above |
+| `link-picker install`, `link-picker uninstall` | install and uninstall without the MSI: see [Install](#with-the-zip) and [Uninstall](#uninstall). With the MSI installed, they refuse |
 | `link-picker --help`, `link-picker --version` | prints the usage, the version |
 | `link-picker` | opens the settings window (so does a double click on the exe) |
 
@@ -184,7 +245,7 @@ $lp = "$env:LOCALAPPDATA\Programs\link-picker\link-picker.exe"
 link-picker uses public, documented Windows APIs only. It does not use the undocumented interfaces of virtual desktops
 (such as `IVirtualDesktopManagerInternal`), whose IDs change from one Windows build to the next.
 
-- **Being a browser.** `install` registers link-picker the way browsers register: the capabilities under
+- **Being a browser.** `install` and the MSI register link-picker the way browsers register: the capabilities under
   `StartMenuInternet` with URL associations for `http` and `https`, a ProgID and `RegisteredApplications`. You make
   it the default in Settings. As for Chrome and Edge, its command is `"<exe>" --single-argument %1`: link-picker reads
   the rest of the raw command line as one URL, so a URL with quotes cannot add arguments. It accepts `http` and `https`
@@ -214,7 +275,9 @@ link-picker uses public, documented Windows APIs only. It does not use the undoc
 
 The design notes (in Japanese) are in
 [docs/superpowers/specs/2026-12-13-link-picker-design.md](docs/superpowers/specs/2026-12-13-link-picker-design.md) and,
-for the settings, [docs/superpowers/specs/2026-12-14-settings-design.md](docs/superpowers/specs/2026-12-14-settings-design.md).
+for the settings, [docs/superpowers/specs/2026-12-14-settings-design.md](docs/superpowers/specs/2026-12-14-settings-design.md) and, for the
+installer and the releases,
+[docs/superpowers/specs/2026-12-15-installer-design.md](docs/superpowers/specs/2026-12-15-installer-design.md).
 
 ## Build
 
@@ -233,6 +296,19 @@ Win32 in `src/win/` (with the `windows` crate).
   The exe is `target/x86_64-pc-windows-gnu/release/link-picker.exe`. `path:` reads `nix/` only, so the repository is
   not copied into the Nix store.
 
+### The zip and the MSI
+
+On Windows, with PowerShell 7 and, for the MSI, [WiX Toolset v3.14](https://github.com/wixtoolset/wix3/releases):
+
+```powershell
+.github\scripts\windows-dist.ps1 -Exe target\release\link-picker.exe -Out dist
+.github\scripts\windows-msi.ps1 -Zip dist\link-picker-windows-x64.zip -Out dist
+```
+
+`windows-dist.ps1` checks that the exe is of the version in `Cargo.toml` and makes the zip. `windows-msi.ps1` makes the
+MSI, from `installer/windows/link-picker.wxs`, out of the zip, so that both hold the same files. Each writes a
+`.sha256` file. CI runs them on GitHub's `windows-2025` runners, which have WiX.
+
 ### Tests
 
 ```sh
@@ -245,6 +321,12 @@ browser's arguments, the registry values, the window's rows, the settings and th
 on any OS. On Windows, it also runs `tests/settings.rs`, which starts the built exe with `APPDATA` and `LOCALAPPDATA`
 pointed at a temporary folder and `LINK_PICKER_TEST_REGISTRY` at a temporary key under `HKCU`, so that the real
 registration, settings and Start menu are left alone; its test of the settings window runs only where `CI` is set.
+
+`tests/installer.rs` checks the MSI's source on any OS: that it registers link-picker with the values that `install`
+writes, places the same Start menu shortcut, installs for the user only, keeps its UpgradeCode, and runs no code of its
+own. `tests/windows/msi-install.test.ps1` installs, modifies, upgrades and uninstalls the MSI for the current user, so
+it runs only where `CI` is set (GitHub's runners). `bash tests/release-notes.test.sh` tests the script that makes the
+notes of a release.
 
 ### The README's images
 
@@ -263,14 +345,30 @@ python3 docs/images/make_readme_svgs.py --check  # compares them instead (CI)
 - `nix/flake.lock` is updated with `nix run 'github:pollenjp/dotfiles?dir=nix#flake-lock-age' -- update nix`, which
   picks revisions published at least 7 days before (not with a bare `nix flake update`). CI checks it.
 
+### Releases
+
+1. Set the version in `Cargo.toml`, and add its section, `## <version> — <date>`, to `CHANGELOG.md`.
+2. Push a tag `v<version>-rc.1`. The `release` workflow builds and tests the zip and the MSI, and makes a draft
+   release, marked as a pre-release, whose notes are the section of `CHANGELOG.md`. Look at it, then delete the draft
+   and the tag (`gh release delete v<version>-rc.1 --cleanup-tag --yes`, and `git tag -d v<version>-rc.1`).
+3. Push the tag `v<version>`, look at its draft release, and publish it.
+
+The workflow stops before it builds anything unless the tag, the version in `Cargo.toml` and the section of
+`CHANGELOG.md` agree.
+
 ### CI
 
 GitHub Actions, on GitHub-hosted runners only:
 
-- `ci`: on `windows-latest`, `cargo fmt --check`, clippy, the tests (with those of the built exe and of the settings
-  window) and the MSVC release build, uploaded as the artifact `link-picker-windows-x64`; on `ubuntu-latest`, the age of `nix/flake.lock`, and the tests and the GNU cross
-  build in the devShell. Changes to documents alone do not run it.
+- `ci`: on `windows-2025`, `cargo fmt --check`, clippy, the tests (with those of the built exe and of the settings
+  window) and the MSVC release build; then the zip and the MSI, which it installs, modifies, upgrades and uninstalls
+  for the runner's user, uploaded with their `.sha256` files as the artifact `link-picker-windows-x64`. On
+  `ubuntu-latest`, the age of `nix/flake.lock`, and the tests and the GNU cross build in the devShell. Changes to
+  documents alone do not run it.
 - `readme-images`: the README's SVGs and their alt texts match the script.
+- `release-notes`: the notes of a release can be made for the version in `Cargo.toml` (when `CHANGELOG.md`,
+  `Cargo.toml` or the script change).
+- `release`: on a `v*` tag, the draft release (see [Releases](#releases)).
 
 ## License
 

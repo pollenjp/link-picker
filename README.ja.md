@@ -15,6 +15,7 @@ link-picker は、リンクを押すたびに、開くブラウザの profile �
 - **ほかの desktop も選べる。** ほかの desktop を選ぶと、そこへ移ってから開きます。
 - **キーで選ぶ。** ↑↓・Tab・数字・Enter・Esc で選びます。前に使った profile が選んであるので、Enter だけで開けます。
 - **設定。** 設定の窓と、コマンドから同じ設定ができます: 登録・言語 (英語か日本語)・選ぶ窓に出す行とその並び など。
+- **インストーラー。** 管理者の権限の要らないユーザーごとの MSI と、zip があります (SHA-256 を添えています)。
 
 ## 要るもの
 
@@ -24,19 +25,70 @@ link-picker は、リンクを押すたびに、開くブラウザの profile �
 
 ## 入れ方
 
-まだ release はありません (SHA-256 を添えた release は後で出します)。それまでは、`main` への push ごとに CI が作る exe
-(artifact の `link-picker-windows-x64`) を使います。[GitHub CLI](https://cli.github.com/) (`gh`。`gh auth login` で sign in
-しておく) で、PowerShell から:
+[最新の release](https://github.com/pollenjp/link-picker/releases/latest) から、インストーラー
+`link-picker-windows-x64.msi` か zip `link-picker-windows-x64.zip` を、その `.sha256` とともに落とします。
+[GitHub CLI](https://cli.github.com/) (`gh`) なら、PowerShell で:
 
 ```powershell
-$run = gh run list --repo pollenjp/link-picker --workflow ci --branch main --event push --status success --limit 1 --json databaseId --jq '.[0].databaseId'
-gh run download $run --repo pollenjp/link-picker --name link-picker-windows-x64 --dir "$env:TEMP\link-picker-$run"
-& "$env:TEMP\link-picker-$run\link-picker.exe" install | Out-String
+gh release download --repo pollenjp/link-picker --pattern 'link-picker-windows-x64.msi*' --dir "$env:TEMP\link-picker"
+cd "$env:TEMP\link-picker"
 ```
 
-`--event push` で、まだ誰も review していない PR の run を外します。GitHub は artifact を 90 日で消すので、いちばん新しいものが消えていたら、exe を自分で作ります。
+zip なら `link-picker-windows-x64.zip*` と書き、下でもその名前にします。開く前に SHA-256 を確かめ、違えば止めます:
 
-続けて、`install` が開く **設定** の画面 (既定のアプリ → Link Picker) で、**HTTP** と **HTTPS** の既定を Link Picker にします。既定のブラウザを替えられるのはユーザーだけです (Windows はアプリに替えさせず、link-picker も替えようとしません)。
+```powershell
+$f = 'link-picker-windows-x64.msi'
+$want = (Get-Content "$f.sha256" -Raw).Split(' ')[0]
+if ((Get-FileHash $f -Algorithm SHA256).Hash -ne $want) { throw "SHA-256 differs: $f" }
+```
+
+Linux・WSL では `sha256sum -c link-picker-windows-x64.msi.sha256` で同じことができます。
+
+MSI にも exe にもコード署名はありません。MSI を開くと SmartScreen が止めることがあり (「Windows によって PC が保護されました」:
+**詳細情報** → **実行**)、Smart App Control が有効な PC では、Windows が起こさないことがあります。
+
+### インストーラー (MSI) で入れる
+
+`link-picker-windows-x64.msi` を開き、部品を選びます。管理者の権限なしに今のユーザーだけに入り、置き場所は
+`%LOCALAPPDATA%\Programs\link-picker` (選べば、ほかのフォルダ) です。
+
+| 部品 (`ADDLOCAL` の名前) | 既定 | すること |
+| --- | --- | --- |
+| Link Picker (`Core`) | 必ず | `link-picker.exe`・README・ライセンスを置く |
+| Register as a browser (`Registration`) | 入れる | `install` と同じキーで、今のユーザーのブラウザとして登録する ([下](#zip-で入れる)) |
+| Start menu shortcut (`StartMenuShortcut`) | 入れる | スタートメニューに Link Picker ([設定](#設定)の窓を開く) を置く |
+| Desktop shortcut (`DesktopShortcut`) | 入れない | 同じショートカットをデスクトップに置く |
+| Add to PATH (`UserPath`) | 入れない | 置き場所をユーザーの `PATH` に足す (端末から `link-picker --settings` を打つため) |
+
+続けて、既定のブラウザにします: スタートメニューの Link Picker を開いて **既定のアプリの設定を開く** を押し、出た画面で
+**HTTP** と **HTTPS** の既定を Link Picker にします。既定のブラウザを替えられるのはユーザーだけです (Windows はアプリに
+替えさせず、link-picker も替えようとしません)。
+
+- **黙って入れる。** `msiexec /i link-picker-windows-x64.msi /qn` で既定の部品を入れます。部品を選ぶなら
+  `ADDLOCAL=Core,Registration,StartMenuShortcut,UserPath` (たとえば) を、ほかのフォルダに入れるなら
+  `INSTALLFOLDER=<フォルダ>` を足します。PowerShell では
+  `Start-Process msiexec.exe -ArgumentList '/i link-picker-windows-x64.msi /qn' -Wait -PassThru` で、終わるのを待って
+  終了コードを受けます (0 か、再起動で終わるときは 3010)。
+- **上げる。** 新しい版の MSI を入れると、入っている版と入れ替わり、選んだ部品と置き場所は残ります。先に設定の窓を閉じます。
+- **部品を変える。** **設定 → アプリ → インストールされているアプリ** の Link Picker の **変更** か、
+  `msiexec /i link-picker-windows-x64.msi ADDLOCAL=<足す部品> REMOVE=<外す部品>` で変えます。
+- **`install` と混ぜたとき。** MSI で入れているときは、`link-picker install` と `link-picker uninstall` は何も変えずに断ります
+  (入れる・上げる・外すのは MSI)。前に `link-picker install` で入れていた PC に MSI を入れると、MSI が同じフォルダ・同じ登録・
+  同じショートカットを引き継ぎます。
+- **設定と混ぜたとき。** MSI は直す・上げるときに選んだ部品を戻し、外すときに消します。MSI で外した部品 (登録・スタートメニューの
+  ショートカット) を後から設定で on にすると、MSI はそれを知りません。外す前に設定で off にするか、**変更** で部品を足します。
+
+### zip で入れる
+
+zip のブロックを解いてから展開し、`install` を打ちます:
+
+```powershell
+Unblock-File .\link-picker-windows-x64.zip
+Expand-Archive .\link-picker-windows-x64.zip -DestinationPath .
+& .\link-picker-windows-x64\link-picker.exe install | Out-String
+```
+
+続けて、`install` が開く **設定** の画面 (既定のアプリ → Link Picker) で、**HTTP** と **HTTPS** の既定を Link Picker にします。
 
 `install` がすること:
 
@@ -47,7 +99,7 @@ gh run download $run --repo pollenjp/link-picker --name link-picker-windows-x64 
 - スタートメニューに Link Picker (`%APPDATA%\Microsoft\Windows\Start Menu\Programs\Link Picker.lnk`。[設定](#設定)の窓を開く) を置く
 - `ms-settings:defaultapps?registeredAppUser=LinkPicker` を開く
 
-link-picker は GUI のプログラムなので、PowerShell は終わるのを待ちません。`| Out-String` を付けると、終わるのを待って出力を順に見せます。exe にコード署名はありません。
+link-picker は GUI のプログラムなので、PowerShell は終わるのを待ちません。`| Out-String` を付けると、終わるのを待って出力を順に見せます。
 
 exe を自分で作るなら、[作り方](#作り方) へ。
 
@@ -74,15 +126,21 @@ exe を自分で作るなら、[作り方](#作り方) へ。
 
 ### 外す
 
+**MSI で入れたとき。** **設定 → アプリ → インストールされているアプリ** で Link Picker をアンインストールするか、入れた MSI で
+`msiexec /x link-picker-windows-x64.msi /qn` を打ちます。ファイル・登録・MSI のショートカット・`PATH` の項目を消し、設定と控え
+(`%APPDATA%\link-picker`) は、入れ直すときのために残します。もう入れないなら、そのフォルダは手で消します。
+
+**`install` で入れたとき。** `uninstall` を打ちます:
+
 ```powershell
 & "$env:LOCALAPPDATA\Programs\link-picker\link-picker.exe" uninstall | Out-String
 ```
 
 登録と、link-picker のスタートメニューのショートカットと、設定と控え (`%APPDATA%\link-picker`) と、写した exe
-(`%LOCALAPPDATA%\Programs\link-picker`) を消します。続けて、**設定 → アプリ → 既定のアプリ** で既定のブラウザを選び直します。
+(`%LOCALAPPDATA%\Programs\link-picker`) を消します。動いている exe は自分を消せないので、`uninstall` を打った写しは先に自分を
+`%TEMP%\link-picker-uninstalled-<process の ID>.exe` へ動かし、消すまでそこに残ります。zip を展開したフォルダも残ります。
 
-動いている exe は自分を消せないので、`uninstall` を打った写しは先に自分を
-`%TEMP%\link-picker-uninstalled-<process の ID>.exe` へ動かし、消すまでそこに残ります。artifact を落としたフォルダも残ります。
+続けて、**設定 → アプリ → 既定のアプリ** で既定のブラウザを選び直します。
 
 ### コマンド
 
@@ -91,7 +149,7 @@ exe を自分で作るなら、[作り方](#作り方) へ。
 | `link-picker <URL>` | `http`・`https` の URL について選ぶ窓を出す (Windows は `link-picker --single-argument <URL>` で起こす) |
 | `link-picker --list` | 何も変えずに出す: ブラウザと profile・desktop・今の desktop・ブラウザの窓 (窓ごとの profile と desktop。窓の題は出さない)。sign in した profile のメールも出すので、出力を人に見せる前に消す |
 | `link-picker --settings …` | 設定を読む・変える ([設定](#設定)) |
-| `link-picker install`・`link-picker uninstall` | 上のとおり |
+| `link-picker install`・`link-picker uninstall` | MSI を使わずに入れる・外す ([入れ方](#zip-で入れる)・[外す](#外す))。MSI で入れているときは断る |
 | `link-picker --help`・`link-picker --version` | 使い方・版を出す |
 | `link-picker` | 設定の窓を開く (exe のダブルクリックも同じ) |
 
@@ -156,7 +214,7 @@ $lp = "$env:LOCALAPPDATA\Programs\link-picker\link-picker.exe"
 link-picker は、公開され文書のある Windows の API だけを使います。版 (build) ごとに ID が変わる、文書の無い仮想デスクトップの
 interface (`IVirtualDesktopManagerInternal` など) は使いません。
 
-- **ブラウザになる。** `install` は、ブラウザと同じ形で link-picker を登録します (`StartMenuInternet` の capabilities と、
+- **ブラウザになる。** `install` と MSI は、ブラウザと同じ形で link-picker を登録します (`StartMenuInternet` の capabilities と、
   `http`・`https` の URL associations・ProgID・`RegisteredApplications`)。既定にするのは設定の画面でユーザーがします。
   Chrome・Edge と同じく、登録するコマンドは `"<exe>" --single-argument %1` です。link-picker は生のコマンド ラインの残りを
   1 つの URL として読むので、引用符を含む URL が引数を足すことはできません。URL は `http`・`https` だけを受け、Chromium 系のブラウザには `--` の後ろに渡します。
@@ -174,7 +232,8 @@ interface (`IVirtualDesktopManagerInternal` など) は使いません。
 
 設計の文書 (日本語) は
 [docs/superpowers/specs/2026-12-13-link-picker-design.md](docs/superpowers/specs/2026-12-13-link-picker-design.md) と、設定については
-[docs/superpowers/specs/2026-12-14-settings-design.md](docs/superpowers/specs/2026-12-14-settings-design.md) にあります。
+[docs/superpowers/specs/2026-12-14-settings-design.md](docs/superpowers/specs/2026-12-14-settings-design.md)、インストーラーと release については
+[docs/superpowers/specs/2026-12-15-installer-design.md](docs/superpowers/specs/2026-12-15-installer-design.md) にあります。
 
 ## 作り方
 
@@ -193,6 +252,19 @@ Rust の 1 つの crate です。Windows に依らない芯が `src/` (試験は
   exe は `target/x86_64-pc-windows-gnu/release/link-picker.exe` です。`path:` は `nix/` だけを読むので、repository は
   Nix の store に写されません。
 
+### zip と MSI
+
+Windows で、PowerShell 7 と (MSI には) [WiX Toolset v3.14](https://github.com/wixtoolset/wix3/releases) を使います:
+
+```powershell
+.github\scripts\windows-dist.ps1 -Exe target\release\link-picker.exe -Out dist
+.github\scripts\windows-msi.ps1 -Zip dist\link-picker-windows-x64.zip -Out dist
+```
+
+`windows-dist.ps1` は exe が `Cargo.toml` の版かを確かめて zip を作ります。`windows-msi.ps1` は、その zip から
+`installer/windows/link-picker.wxs` で MSI を作るので、2 つの中身はそろいます。どちらも `.sha256` を書きます。CI は、WiX の
+ある GitHub の `windows-2025` の runner で流します。
+
 ### 試験
 
 ```sh
@@ -202,6 +274,11 @@ nix develop "path:$PWD/nix" --command cargo clippy --all-targets --target x86_64
 
 `cargo test` は、芯の試験 (URL・引数・`Local State`・desktop の ID・AppUserModelID・ブラウザへ渡す引数・登録の値・選ぶ窓の行・偽の OS で流す設定とそのコマンド)
 をどの OS でも流します。Windows ではほかに `tests/settings.rs` を流します。build した exe を、`APPDATA` と `LOCALAPPDATA` を一時フォルダに、`LINK_PICKER_TEST_REGISTRY` を `HKCU` の下の一時のキーに向けて起こすので、本物の登録・設定・スタートメニューには触れません。設定の窓の試験は `CI` があるときだけ流します。
+
+`tests/installer.rs` は、MSI の元をどの OS でも確かめます: `install` と同じ値で登録し、同じスタートメニューのショートカットを置き、
+今のユーザーだけに入り、UpgradeCode を変えず、自前のコードを動かさないこと など。`tests/windows/msi-install.test.ps1` は MSI を
+今のユーザーに入れる・変える・上げる・外すので、`CI` があるとき (GitHub の runner) だけ流します。
+`bash tests/release-notes.test.sh` は、release の本文を作る script を試します。
 
 ### README の図
 
@@ -218,13 +295,27 @@ python3 docs/images/make_readme_svgs.py --check  # 書かずに突き合わせ�
   `cargo update -p <crate> --precise <版>` で下げます。
 - `nix/flake.lock` は `nix run 'github:pollenjp/dotfiles?dir=nix#flake-lock-age' -- update nix` で上げます (公開から 7 日以上たった revision を選ぶ。素の `nix flake update` は使わない)。CI が見張ります。
 
+### release を出す
+
+1. `Cargo.toml` の版を決め、`CHANGELOG.md` にその版の節 `## <版> — <日付>` を足す。
+2. tag `v<版>-rc.1` を push する。`release` の workflow が zip と MSI を作って試し、`CHANGELOG.md` の節を本文にした下書きの
+   release (pre-release の印付き) を作る。中身を見てから、下書きと tag を消す
+   (`gh release delete v<版>-rc.1 --cleanup-tag --yes` と `git tag -d v<版>-rc.1`)。
+3. tag `v<版>` を push し、下書きの release を見てから公開する。
+
+tag・`Cargo.toml` の版・`CHANGELOG.md` の節がそろわなければ、workflow は何も作らずに止まります。
+
 ### CI
 
 GitHub Actions を、GitHub の runner だけで流します:
 
-- `ci`: `windows-latest` で `cargo fmt --check`・clippy・試験 (build した exe と設定の窓の試験も)・MSVC の release build をし、exe を artifact の
-  `link-picker-windows-x64` に上げる。`ubuntu-latest` で `nix/flake.lock` の猶予と、devShell の試験と GNU の cross build を見る。文書だけの変更では流さない。
+- `ci`: `windows-2025` で `cargo fmt --check`・clippy・試験 (build した exe と設定の窓の試験も)・MSVC の release build をし、
+  zip と MSI を作って、MSI を runner のユーザーに入れる・変える・上げる・外すを試し、`.sha256` とともに artifact の
+  `link-picker-windows-x64` に上げる。`ubuntu-latest` で `nix/flake.lock` の猶予と、devShell の試験と GNU の cross build を見る。
+  文書だけの変更では流さない。
 - `readme-images`: README の SVG とその alt が script と合うかを見る。
+- `release-notes`: `Cargo.toml` の版で release の本文を作れるかを見る (`CHANGELOG.md`・`Cargo.toml`・script を変えたとき)。
+- `release`: tag `v*` で、下書きの release を作る ([release を出す](#release-を出す))。
 
 ## ライセンス
 
