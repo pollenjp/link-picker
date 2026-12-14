@@ -37,7 +37,7 @@ by default the link opens on that desktop.
 
 Take the installer, `link-picker-windows-x64.msi`, or the zip, `link-picker-windows-x64.zip`, from the
 [latest release](https://github.com/pollenjp/link-picker/releases/latest), with its `.sha256` file. With the
-[GitHub CLI](https://cli.github.com/) (`gh`), in PowerShell:
+[GitHub CLI](https://cli.github.com/) (`gh`, signed in with `gh auth login`), in PowerShell:
 
 ```powershell
 gh release download --repo pollenjp/link-picker --pattern 'link-picker-windows-x64.msi*' --dir "$env:TEMP\link-picker"
@@ -83,11 +83,14 @@ do it, and link-picker does not try.
   `/norestart`, a silent install that needs a restart restarts the PC.
 - **Updates.** Run the MSI of a newer version: it replaces the installed one, and keeps the parts you chose and the
   folder. Close the settings window first.
-- **Parts.** Change them with **Modify** in **Settings → Apps → Installed apps** (Link Picker), or with
-  `msiexec /i link-picker-windows-x64.msi /qn /norestart ADDLOCAL=<parts to add> REMOVE=<parts to remove>`.
+- **Parts.** Change them with **Modify** in **Settings → Apps → Installed apps** (Link Picker), or with the MSI you
+  installed: `msiexec /i link-picker-windows-x64.msi /qn /norestart ADDLOCAL=<parts to add> REMOVE=<parts to remove>`.
+  The MSI of a newer version updates link-picker instead, and then `ADDLOCAL` installs only the parts it names: name
+  every part you want to keep.
 - **Together with `install`.** With the MSI installed, `link-picker install` and `link-picker uninstall` refuse and
   change nothing: the MSI installs, updates and removes link-picker. The MSI takes over what `link-picker install` put
-  in place before: the same folder, the same registration and the same shortcut.
+  in place before: the same folder, the same registration and the same shortcut. If you choose another folder for the
+  MSI, delete the old copy in `%LOCALAPPDATA%\Programs\link-picker` by hand.
 - **Together with the settings.** The MSI restores the parts you chose when it repairs or updates link-picker, and
   removes them when it uninstalls it. If you turn on, in the settings, the registration or the Start menu shortcut
   after you left that part out of the MSI, the MSI does not know of it: turn it off in the settings before you

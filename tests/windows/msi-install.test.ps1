@@ -8,7 +8,7 @@
 #   5. 上げる: 次の版の MSI で、部品の選びと置き場所が残り、PATH の項目が重ならない
 #   6. 下げる: 前の版の MSI は断られる
 #   7. 外す: 入れたものが消え、設定と控えと、前からあった PATH の項目が残る
-#   8. 空白を含む置き場所に ADDLOCAL=Core,Registration,UserPath で入れ、同じ版の別の build で上げてから外す
+#   8. 空白を含む置き場所に ADDLOCAL=Core,Registration,UserPath で入れ、部品を足し、同じ版の別の build で上げてから外す
 #
 # 次の版と同じ版の別の build の MSI は、.github/scripts/windows-msi.ps1 で zip から作る (WiX が要る)。本物のユーザーの
 # 登録・スタートメニュー・PATH を変えるので、CI (GitHub の runner) だけで流し、link-picker の跡がある PC では始めない。
@@ -53,7 +53,8 @@ $version = [LinkPickerMsiTest]::GetProperty($Msi, 'ProductVersion')
 $v = [version]$version
 $nextVersion = "$($v.Major).$($v.Minor).$($v.Build + 1)"
 
-function Get-Products { @([LinkPickerMsiTest]::RelatedProducts($upgradeCode)) }
+# 関数の出力は並びがほどけるので (1 つだけなら文字列になる)、, で包んで並びのまま返す
+function Get-Products { , [LinkPickerMsiTest]::RelatedProducts($upgradeCode) }
 
 function Get-ProductVersion([string] $ProductCode) { [LinkPickerMsiTest]::ProductInfo($ProductCode, 'VersionString') }
 
@@ -229,6 +230,11 @@ try {
   Check 'the folder with a space is in PATH once' ((Get-PathCount $customDir) -eq 1) "PATH=$(Get-UserPathRaw)"
   $r = Invoke-Exe $customExe @('uninstall')
   Check 'uninstall refuses and names the folder with a space' ($r.Code -eq 1 -and $r.Out.IndexOf($customDir, [StringComparison]::OrdinalIgnoreCase) -ge 0) "code=$($r.Code) out=$($r.Out)"
+  # 変えるときも、覚えた置き場所に部品を足す
+  $rc = Invoke-Msi "/i `"$Msi`" /qn ADDLOCAL=DesktopShortcut" '8-modify-custom'
+  Check 'msiexec /i ADDLOCAL=DesktopShortcut at the folder with a space exits 0' ($rc -eq 0) "exit=$rc"
+  $gotDesktop = Get-Lnk $desktopLnk $customDir
+  Check 'the desktop shortcut starts the exe in the folder with a space' ($gotDesktop -eq $wantLnk) "want=$wantLnk`ngot=$gotDesktop"
   $rc = Invoke-Msi "/i `"$rebuildMsi`" /qn" '8-rebuild'
   Check 'msiexec /i of another build of the same version exits 0' ($rc -eq 0) "exit=$rc"
   $products = Get-Products
@@ -238,6 +244,7 @@ try {
   $rc = Invoke-Msi "/x `"$rebuildMsi`" /qn" '8-uninstall'
   Check 'msiexec /x exits 0' ($rc -eq 0) "exit=$rc"
   Check 'the folder with a space is gone' (-not (Test-Path -LiteralPath $customDir)) $customDir
+  Check 'the desktop shortcut is gone' (-not (Test-Path -LiteralPath $desktopLnk)) $desktopLnk
   Check 'the registration, the PATH entry and the marker key are gone' (
     -not (Test-Registered) -and (Get-PathCount $customDir) -eq 0 -and -not (Test-Path -LiteralPath $marker)
   ) "PATH=$(Get-UserPathRaw)"

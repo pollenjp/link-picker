@@ -27,7 +27,7 @@ link-picker は、リンクを押すたびに、開くブラウザの profile �
 
 [最新の release](https://github.com/pollenjp/link-picker/releases/latest) から、インストーラー
 `link-picker-windows-x64.msi` か zip `link-picker-windows-x64.zip` を、その `.sha256` とともに落とします。
-[GitHub CLI](https://cli.github.com/) (`gh`) なら、PowerShell で:
+[GitHub CLI](https://cli.github.com/) (`gh`。`gh auth login` で sign in しておく) なら、PowerShell で:
 
 ```powershell
 gh release download --repo pollenjp/link-picker --pattern 'link-picker-windows-x64.msi*' --dir "$env:TEMP\link-picker"
@@ -71,11 +71,13 @@ MSI にも exe にもコード署名はありません。MSI を開くと SmartS
   待って終了コードを受けます (0 か、link-picker の窓が exe を使っていて再起動で終わるときは 3010)。`/norestart` が無いと、
   再起動の要る黙ったインストールは PC を再起動します。
 - **上げる。** 新しい版の MSI を入れると、入っている版と入れ替わり、選んだ部品と置き場所は残ります。先に設定の窓を閉じます。
-- **部品を変える。** **設定 → アプリ → インストールされているアプリ** の Link Picker の **変更** か、
-  `msiexec /i link-picker-windows-x64.msi /qn /norestart ADDLOCAL=<足す部品> REMOVE=<外す部品>` で変えます。
+- **部品を変える。** **設定 → アプリ → インストールされているアプリ** の Link Picker の **変更** か、入れた MSI で
+  `msiexec /i link-picker-windows-x64.msi /qn /norestart ADDLOCAL=<足す部品> REMOVE=<外す部品>` を打って変えます。新しい版の
+  MSI では上げることになり、そのとき `ADDLOCAL` は書いた部品だけを入れるので、残したい部品を全部書きます。
 - **`install` と混ぜたとき。** MSI で入れているときは、`link-picker install` と `link-picker uninstall` は何も変えずに断ります
   (入れる・上げる・外すのは MSI)。前に `link-picker install` で入れていた PC に MSI を入れると、MSI が同じフォルダ・同じ登録・
-  同じショートカットを引き継ぎます。
+  同じショートカットを引き継ぎます。MSI をほかのフォルダに入れたときは、`%LOCALAPPDATA%\Programs\link-picker` の古い写しを
+  手で消します。
 - **設定と混ぜたとき。** MSI は直す・上げるときに選んだ部品を戻し、外すときに消します。MSI で外した部品 (登録・スタートメニューの
   ショートカット) を後から設定で on にすると、MSI はそれを知りません。外す前に設定で off にするか、**変更** で部品を足します。
 

@@ -113,7 +113,7 @@
 - Produces: `msi-install.test.ps1 -Msi <msi> -Zip <zip>` (`CI` が無ければ断る。次の版と同じ版の別の build の MSI を、一時のフォルダに `windows-msi.ps1` で作る)
 
 - [ ] **Step 1:** `lib.ps1` に `Check`・`Complete-Tests`・msi.dll の読み手 (`GetProperty`・`RelatedProducts`・`ProductInfo`)・`Invoke-MsiExec` (`/norestart` を付ける)・`Invoke-Exe` (環境変数を足して起こし、終了コードと出力を返す。60 秒で打ち切る)・`Get-RegValues` (キーの木の値を `<exe>` に置き換えて並べる)・`Get-Lnk` を書く
-- [ ] **Step 2:** `msi-install.test.ps1` を spec §12 の順で書く (`install` の古い写しの上に既定で入れる・同じ MSI をもう一度・混ぜる・変える・上げる・下げる・外す・空白を含む置き場所に入れて同じ版の別の build で上げて外す)。`finally` で、残った product を外し、ユーザーの PATH を戻し、置いたファイルを消す
+- [ ] **Step 2:** `msi-install.test.ps1` を spec §12 の順で書く (`install` の古い写しの上に既定で入れる・同じ MSI をもう一度・混ぜる・変える・上げる・下げる・外す・空白を含む置き場所に入れて部品を足し、同じ版の別の build で上げて外す)。関数から並びを返すときは `,` で包む (1 つだけのとき文字列にほどけない)。`finally` で、残った product を外し、ユーザーの PATH を戻し、置いたファイルを消す
 - [ ] **Step 3:** PowerShell の parser で構文を確かめる (流さない)
 - [ ] **Step 4:** commit
 

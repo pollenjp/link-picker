@@ -177,6 +177,8 @@
 - **ICE**
   - `light -wx` で ICE の警告も誤りにする
   - 外すのは ICE61 (同じ版の別の build を上げるため。§7) と ICE91 (ユーザーごとのフォルダが `ALLUSERS` で変わらないという知らせ) だけ
+  - ICE でない警告で外すのは 1103 (版の resource の無い exe に File の表の版を書いたので、MsiFileHash に載らないという知らせ) だけ
+  - patch は作らず、直すときは exe を写し直すだけなので、MsiFileHash が無くても困らない
 - **管理者の権限を求めないことの確かめ**
   - GitHub の runner は管理者で流れるので、msiexec の試験では、マシン全体への書き込みに気づけない
   - そこで形を見る: build の script が、できた MSI の Summary Information の Word Count に「管理者の権限は要らない」の bit (8) があること・`ALLUSERS` が無いこと・Registry の表の Root がどれも HKCU であることを確かめる
@@ -185,7 +187,7 @@
 ## 6. 入れ終えた後の案内
 
 - **最後の画面**
-  - 初めて入れたときだけ、最後の画面 (ExitDialog) に案内の文を出す (`WIXUI_EXITDIALOGOPTIONALTEXT`)
+  - 入れたとき (初めてと、上げたとき) だけ、最後の画面 (ExitDialog) に案内の文を出す (`WIXUI_EXITDIALOGOPTIONALTEXT`。WixUI は product がまだ入っていないときに出す)
   - 文: `Next, make Link Picker your default browser: in Settings > Apps > Default apps, choose Link Picker for HTTP and HTTPS. Link Picker's settings window (Link Picker in the Start menu) opens that page for you.`
   - MSI の字は code page 1252 なので、ASCII だけで書く (`→` は書けない)
 - **設定の窓**
@@ -206,7 +208,8 @@
   - 上げている数秒は、前の版の登録を消してから書き直すので、登録の値が無い
 - **変える**
   - 設定 → アプリ → インストールされているアプリ → Link Picker → 変更
-  - コマンドなら `msiexec /i <MSI> ADDLOCAL=<足す部品> REMOVE=<外す部品>`
+  - コマンドなら、入れた MSI で `msiexec /i <MSI> /qn /norestart ADDLOCAL=<足す部品> REMOVE=<外す部品>`
+  - 新しい版の MSI では上げることになり、`ADDLOCAL` は書いた部品だけを入れる (`ADDLOCAL` があると MigrateFeatures は効かない) ので、残したい部品を全部書く
 - **外したときに消すもの**
   - 入れたファイルと置き場所のフォルダ (空なら `%LOCALAPPDATA%\Programs` も)
   - 登録 (§5 の木と値)
@@ -263,7 +266,8 @@
   - `ADDLOCAL=Core,Registration,StartMenuShortcut,DesktopShortcut,UserPath` で部品を選ぶ (書かなかった部品は入れない)
   - `INSTALLFOLDER=<フォルダ>` で置き場所を替える
 - **入れた後に変える・外す**
-  - 変える: `msiexec /i <MSI> /qn /norestart ADDLOCAL=<足す部品> REMOVE=<外す部品>`
+  - 変える: 入れた MSI で `msiexec /i <MSI> /qn /norestart ADDLOCAL=<足す部品> REMOVE=<外す部品>`
+  - 新しい版の MSI に `ADDLOCAL` を渡すと、書いた部品だけの形に上がる (残したい部品を全部書く)
   - 外す: `msiexec /x <入れた MSI> /qn /norestart`
 - **終了コード**
   - 0 は済み、3010 は済み (再起動で終わる。`/norestart` を付けたとき)
@@ -316,7 +320,7 @@
   - 上げる: 次の版 (patch に 1 を足す) の MSI で、product が 1 つのまま版が上がり、部品の選びが残り、PATH の項目が重ならない
   - 下げる: 前の MSI は 0 でない終了コードで断られ、次の版が残る
   - 外す: ファイル・フォルダ・登録・ショートカット・PATH の項目・印のキーが消え、設定と控えと、前からあった PATH の項目が残る
-  - 置き場所を替える: `INSTALLFOLDER` と `ADDLOCAL=Core,Registration,UserPath` で入れ、同じ版の別の build で上げても置き場所と部品が残り、外すと消える
+  - 置き場所を替える: 空白を含むフォルダに `INSTALLFOLDER` と `ADDLOCAL=Core,Registration,UserPath` で入れ、`ADDLOCAL=DesktopShortcut` で部品を足し (ショートカットがその置き場所の exe を指す)、同じ版の別の build で上げても置き場所と部品が残り、外すと消える
   - どの msiexec にも `/norestart` を付ける
   - 試験は本物のユーザーの登録・スタートメニュー・PATH を変えるので、`CI` が無ければ断る
 - **`tests/release-notes.test.sh`**
@@ -370,3 +374,5 @@
 | 黙って入れる例・試験・§10 の引数に `/norestart` を付ける (builder check) | `/qn` は、link-picker の窓が exe を使っていると PC を再起動しうる (窓は `WM_ENDSESSION` で閉じない) |
 | exe の File の表に版 (`<ProductVersion>.0`) と言語を書く (builder check) | `install` を 2 度打った版の無い写しを、Windows Installer は利用者のファイルとみなして上書きしない。RemoveFile で先に消す案は、上書きするかを決める costing の後に消すので、exe が無くなるおそれがある |
 | 管理者の権限を求めないことは、できた MSI の Word Count の bit・`ALLUSERS`・Registry の表の Root と、wxs のレジストリとフォルダで確かめる (builder check) | runner は管理者で流れるので、入れる試験ではマシン全体への書き込みに気づけない |
+| light の警告 1103 (DefaultVersion を書いた版の無い exe) を外す (review) | 版は install の写しを上書きするために書いた。`-wx` のままだと build が落ちる |
+| 部品を変えるコマンドは「入れた MSI で」と書き、新しい版の MSI では残したい部品を全部 `ADDLOCAL` に書くと README と §7・§10 に書く (review) | Release の file 名に版が無く、手元の MSI が新しい版だと、変えるつもりの `ADDLOCAL` が上げる形になり、書かなかった部品が消える |

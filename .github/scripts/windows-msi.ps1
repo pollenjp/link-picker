@@ -104,8 +104,10 @@ try {
   if ($LASTEXITCODE -ne 0) { throw "candle.exe failed with exit code $LASTEXITCODE" }
 
   # ICE61: 同じ版の別の build も上げる (MajorUpgrade の AllowSameVersionUpgrades) ので外す。ICE91: ユーザーごとの
-  # フォルダが ALLUSERS で変わらないという知らせで、ユーザーごとの MSI では当たり前なので外す。ほかの ICE は誤り (-wx)
-  & (Join-Path $wix 'light.exe') -nologo -wx -ext WixUIExtension -sice:ICE61 -sice:ICE91 `
+  # フォルダが ALLUSERS で変わらないという知らせで、ユーザーごとの MSI では当たり前なので外す。ほかの ICE は誤り (-wx)。
+  # 警告 1103: 版の resource の無い exe に File の表の版 (DefaultVersion) を書いたので、MsiFileHash に載らないという知らせ。
+  # 版は、install の写しを必ず上書きするために書いた (wxs の CoreComp)。patch は作らず、直すときは exe を写し直すだけなので外す
+  & (Join-Path $wix 'light.exe') -nologo -wx -ext WixUIExtension -sice:ICE61 -sice:ICE91 -sw1103 `
     -pdbout (Join-Path $work "$name.wixpdb") `
     -out $msi `
     $wixobj
@@ -137,7 +139,7 @@ public static class LinkPickerMsiFile {
   [DllImport("msi.dll")]
   static extern uint MsiCloseHandle(IntPtr handle);
 
-  // The first column of every row of a query, as text.
+  // query の行ごとの 1 列目 (文字にして)
   public static string[] Column(string msiPath, string query) {
     IntPtr db = IntPtr.Zero, view = IntPtr.Zero;
     var values = new List<string>();
@@ -173,7 +175,7 @@ public static class LinkPickerMsiFile {
     }
   }
 
-  // The Word Count of the Summary Information (bit 8: elevated privileges are not required).
+  // Summary Information の Word Count (bit 8: 管理者の権限は要らない)
   public static int WordCount(string msiPath) {
     IntPtr summary = IntPtr.Zero;
     try {
@@ -192,13 +194,14 @@ public static class LinkPickerMsiFile {
 }
 '@
   }
-  $property = { param($name) @([LinkPickerMsiFile]::Column($msi, "SELECT ``Value`` FROM ``Property`` WHERE ``Property``='$name'"))[0] }
+  $property = { param($key) @([LinkPickerMsiFile]::Column($msi, "SELECT ``Value`` FROM ``Property`` WHERE ``Property``='$key'"))[0] }
   $guid = { param($text) "$text".Trim('{', '}').ToUpperInvariant() }
   $want = [ordered]@{ ProductVersion = $ProductVersion; ProductName = 'Link Picker'; UpgradeCode = (& $guid $upgradeCode) }
-  foreach ($name in $want.Keys) {
-    $value = & $property $name
-    if ($name -eq 'UpgradeCode') { $value = & $guid $value }
-    if ($value -ne $want[$name]) { throw "the MSI's $name is '$value', want '$($want[$name])'" }
+  # 回す変数は $name にしない ($name は成果物の名前。foreach の変数は回し終えた後も残る)
+  foreach ($key in $want.Keys) {
+    $value = & $property $key
+    if ($key -eq 'UpgradeCode') { $value = & $guid $value }
+    if ($value -ne $want[$key]) { throw "the MSI's $key is '$value', want '$($want[$key])'" }
   }
   $allUsers = & $property 'ALLUSERS'
   if ($allUsers) { throw "the MSI sets ALLUSERS='$allUsers': it must install for the user only" }

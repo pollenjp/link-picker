@@ -51,7 +51,7 @@ public static class LinkPickerMsiTest {
   [DllImport("msi.dll", CharSet = CharSet.Unicode)]
   static extern uint MsiGetProductInfoW(string product, string property, StringBuilder value, ref uint length);
 
-  // The value of a property in the Property table of an MSI file, or null.
+  // MSI の file の Property の表の値 (無ければ null)
   public static string GetProperty(string msiPath, string property) {
     IntPtr db = IntPtr.Zero, view = IntPtr.Zero, record = IntPtr.Zero;
     try {
@@ -79,7 +79,7 @@ public static class LinkPickerMsiTest {
     }
   }
 
-  // The ProductCodes of the products installed with this UpgradeCode ({GUID}).
+  // この UpgradeCode で入っている product の ProductCode ({GUID})
   public static string[] RelatedProducts(string upgradeCode) {
     var list = new List<string>();
     for (uint i = 0; ; i++) {
@@ -92,7 +92,7 @@ public static class LinkPickerMsiTest {
     return list.ToArray();
   }
 
-  // A property of an installed product (VersionString, InstalledProductName...), or null.
+  // 入っている product の値 (VersionString・InstalledProductName など。無ければ null)
   public static string ProductInfo(string productCode, string property) {
     uint length = 0;
     uint r = MsiGetProductInfoW(productCode, property, null, ref length);
@@ -147,9 +147,10 @@ function Format-InstallPaths([string] $Text, [string] $Dir) {
   [regex]::Replace($Text, [regex]::Escape($dir), '<dir>', 'IgnoreCase')
 }
 
-# キー $Path とその下の値の並び: "<下のキー>|<名前>|<型>|<値>"。キーと名前は小文字にし、値の中の置き場所は置き換える
+# キー $Path とその下の値の並び: "<下のキー>|<名前>|<型>|<値>"。キーと名前は小文字にし、値の中の置き場所は置き換える。
+# 関数の出力は並びがほどけるので、, で包んで並びのまま返す (下の Get-RegNames も)
 function Get-RegValues([string] $Path, [string] $Dir) {
-  if (-not (Test-Path -LiteralPath $Path)) { return @() }
+  if (-not (Test-Path -LiteralPath $Path)) { return , @() }
   $top = Get-Item -LiteralPath $Path
   $keys = @($top) + @(Get-ChildItem -LiteralPath $Path -Recurse)
   $out = foreach ($key in $keys) {
@@ -159,7 +160,7 @@ function Get-RegValues([string] $Path, [string] $Dir) {
       "$sub|$($name.ToLowerInvariant())|$($key.GetValueKind($name))|$(Format-InstallPaths $data $Dir)"
     }
   }
-  @($out | Sort-Object)
+  , @($out | Sort-Object)
 }
 
 # 値 1 つ (キーか値が無ければ $null)
@@ -172,8 +173,8 @@ function Get-RegValue([string] $Path, [string] $Name) {
 # キーの値の名前 (キーが無ければ空)
 function Get-RegNames([string] $Path) {
   $key = Get-Item -LiteralPath $Path -ErrorAction SilentlyContinue
-  if (-not $key) { return @() }
-  @($key.GetValueNames())
+  if (-not $key) { return , @() }
+  , @($key.GetValueNames())
 }
 
 # ショートカットの中身 (対象・引数・作業フォルダ・説明・表示)。置き場所は置き換える

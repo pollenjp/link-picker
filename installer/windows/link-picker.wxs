@@ -4,7 +4,7 @@
 
   .github/scripts/windows-msi.ps1 が、zip を開いたフォルダから作る:
     candle.exe -arch x64 -dProductVersion=<X.Y.Z> -dStageDir=<フォルダ> -dLicenseRtf=<rtf> link-picker.wxs
-    light.exe -ext WixUIExtension -sice:ICE61 -sice:ICE91 -out link-picker-windows-x64.msi link-picker.wixobj
+    light.exe -ext WixUIExtension -sice:ICE61 -sice:ICE91 -sw1103 -out link-picker-windows-x64.msi link-picker.wixobj
 
   MSI に入る字 (属性の値) は ASCII だけで書く (MSI の code page は 1252)。属性の値の > は &gt; と書く。
   tests/installer.rs が、この file の形と値を、アプリ (src/register.rs・src/shortcut.rs) と突き合わせる。
