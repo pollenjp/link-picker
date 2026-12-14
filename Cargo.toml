@@ -3,7 +3,9 @@ name = "link-picker"
 version = "0.1.0"
 edition = "2024"
 rust-version = "1.100"
-description = "リンクを開くときに、開くブラウザ・profile と仮想デスクトップを選ぶ Windows アプリ"
+description = "Windows app that asks which browser profile and virtual desktop to open each link in"
+license = "MIT"
+repository = "https://github.com/pollenjp/link-picker"
 publish = false
 
 [dependencies]
