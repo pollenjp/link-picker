@@ -1,0 +1,39 @@
+name: readme-images
+
+# README の動く SVG (docs/images/) が、作る script (docs/images/make_readme_svgs.py) の出力と同じか、README の alt が SVG の
+# <desc> と同じか、絵に写した選ぶ窓の字がソースにまだあるかを確かめる。
+on:
+  push:
+    branches: [main]
+    paths: &images
+      - "docs/images/**"
+      - "README.md"
+      - "README.ja.md"
+      - "src/model.rs"
+      - "src/desktop.rs"
+      - "src/win/picker.rs"
+      - ".github/workflows/readme-images.yml"
+  pull_request:
+    paths: *images
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: readme images
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # 標準ライブラリだけの script なので、runner の python3 で流す
+      - name: check
+        run: python3 docs/images/make_readme_svgs.py --check

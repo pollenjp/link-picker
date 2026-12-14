@@ -1,0 +1,171 @@
+# link-picker
+
+English: [README.md](README.md)
+
+> **非公式の道具です。** link-picker は個人の project で、Google・Microsoft や、ほかの対応するブラウザの作り手が作ったもの・認めたもの・支えるものではありません。Google Chrome は Google LLC の商標です。Microsoft Edge と Windows は Microsoft
+> グループの企業の商標です。ほかの名前は、それぞれの持ち主の商標であることがあります。
+
+link-picker は、リンクを押すたびに、開くブラウザの profile と仮想デスクトップ (以下 desktop) を選ばせる Windows の小さなアプリです。既定のブラウザにしておくと、選ぶ窓がカーソルの所に今の desktop で出て、既定ではその desktop でリンクを開きます。
+
+![アニメーション: desktop 2 のチャットの app で https://example.com/ のリンクを押すと、link-picker の選ぶ窓がカーソルの所に、同じ desktop で出る。左の列にブラウザの profile (1 Google Chrome · 仕事、2 Google Chrome · 個人、3 Microsoft Edge · 試験)、右の列に desktop が並び、この desktop (デスクトップ 2) が先頭で選ばれている。↓ キーで Google Chrome · 個人 に移り、Enter で開くと、個人の profile の Chrome の窓が desktop 2 の手前に開く。画面の下の帯には desktop 1〜3 が並び、desktop 1 にも Chrome の窓があるが、今の desktop は初めから終わりまで 2 のまま。](docs/images/readme-1-pick.ja.svg)
+
+- **profile を全部並べる。** 知っている Chromium 系のブラウザの profile を、ブラウザごとの `Local State` のファイルから読んで並べます: Google Chrome と Microsoft Edge (それぞれ Beta・Dev・Canary も)・Brave (Beta・Nightly も)・Vivaldi・Chromium。ほかのブラウザは 1 行ずつ並べます。
+- **既定は「この desktop」。** 今の desktop にあるその profile の窓か、今の desktop の新しい窓で開きます。link-picker が無いと、既定のブラウザは最後に使った窓 (ほかの desktop にあることもある) で開き、Windows がその desktop へ移ってしまいます
+  (ほかのブラウザには URL だけを渡し、どの窓で開くかはブラウザが決めます)。
+- **ほかの desktop も選べる。** ほかの desktop を選ぶと、そこへ移ってから開きます。
+- **キーで選ぶ。** ↑↓・Tab・数字・Enter・Esc で選びます。前に使った profile が選んであるので、Enter だけで開けます。
+
+## 要るもの
+
+- Windows 11 の x64 (Windows 10 では確かめていません)
+- Windows にブラウザとして登録されたブラウザ (インストーラーが `StartMenuInternet` に登録したもの)。知っている Chromium 系のブラウザは profile ごとに 1 行、ほかのブラウザ (Firefox など) は 1 行で並び、URL だけを渡して起こします。
+- 窓の言葉は日本語です。
+
+## 入れ方
+
+まだ release はありません (SHA-256 を添えた release は後で出します)。それまでは、`main` への push ごとに CI が作る exe
+(artifact の `link-picker-windows-x64`) を使います。[GitHub CLI](https://cli.github.com/) (`gh`。`gh auth login` で sign in
+しておく) で、PowerShell から:
+
+```powershell
+$run = gh run list --repo pollenjp/link-picker --workflow ci --branch main --event push --status success --limit 1 --json databaseId --jq '.[0].databaseId'
+gh run download $run --repo pollenjp/link-picker --name link-picker-windows-x64 --dir "$env:TEMP\link-picker-$run"
+& "$env:TEMP\link-picker-$run\link-picker.exe" install | Out-String
+```
+
+`--event push` で、まだ誰も review していない PR の run を外します。GitHub は artifact を 90 日で消すので、いちばん新しいものが消えていたら、exe を自分で作ります。
+
+続けて、`install` が開く **設定** の画面 (既定のアプリ → Link Picker) で、**HTTP** と **HTTPS** の既定を Link Picker にします。既定のブラウザを替えられるのはユーザーだけです (Windows はアプリに替えさせず、link-picker も替えようとしません)。
+
+`install` がすること:
+
+- exe を `%LOCALAPPDATA%\Programs\link-picker\link-picker.exe` に写す
+- 写した exe を、今のユーザーだけのブラウザとして登録する (管理者の権限は要らない):
+  `HKCU\Software\Clients\StartMenuInternet\LinkPicker`・`HKCU\Software\Classes\LinkPickerURL`・
+  `HKCU\Software\RegisteredApplications` の値 `LinkPicker`
+- `ms-settings:defaultapps?registeredAppUser=LinkPicker` を開く
+
+link-picker は GUI のプログラムなので、PowerShell は終わるのを待ちません。`| Out-String` を付けると、終わるのを待って出力を順に見せます。exe にコード署名はありません。
+
+exe を自分で作るなら、[作り方](#作り方) へ。
+
+## 使い方
+
+### profile と desktop を選ぶ
+
+アプリでリンクを押すと、link-picker の窓がカーソルの所に、手前に、今の desktop で出ます。
+
+- 左の列「開くブラウザ」には、profile ごとの行が並びます: `Google Chrome · <profile の名前>  <メール>`
+- 右の列「開く desktop」は「この desktop」が先頭で、その後にほかの desktop がタスク ビューの順に並びます
+
+| キー | すること |
+| --- | --- |
+| ↑ ↓ | 行を選ぶ |
+| Tab・← → | もう片方の列へ移る |
+| 1〜9 | ブラウザの列ではその番号の行、desktop の列ではその desktop (タスク ビューの N 番目) を選ぶ |
+| Enter・ダブルクリック | リンクを開く |
+| Esc | 何も開かずに窓を閉じる |
+
+- 前に開いたリンクのブラウザと profile、それと「この desktop」が選んであります。link-picker はリンクを開くたびに、そのブラウザと profile (desktop は控えない) を `%APPDATA%\link-picker\state.json` に控えます。
+- 窓の中では IME を切るので、数字はいつも行を選びます。
+- アプリが自分で決めたブラウザで開くリンク (Windows の一部やアプリの一部は Microsoft Edge で開く) は、既定のブラウザを通らないので、link-picker には来ません。
+
+### 外す
+
+```powershell
+& "$env:LOCALAPPDATA\Programs\link-picker\link-picker.exe" uninstall | Out-String
+```
+
+登録と、控え (`%APPDATA%\link-picker`) と、写した exe (`%LOCALAPPDATA%\Programs\link-picker`) を消します。続けて、
+**設定 → アプリ → 既定のアプリ** で既定のブラウザを選び直します。
+
+動いている exe は自分を消せないので、`uninstall` を打った写しは先に自分を
+`%TEMP%\link-picker-uninstalled-<process の ID>.exe` へ動かし、消すまでそこに残ります。artifact を落としたフォルダも残ります。
+
+### コマンド
+
+| コマンド | すること |
+| --- | --- |
+| `link-picker <URL>` | `http`・`https` の URL について選ぶ窓を出す (Windows は `link-picker --single-argument <URL>` で起こす) |
+| `link-picker --list` | 何も変えずに出す: ブラウザと profile・desktop・今の desktop・ブラウザの窓 (窓ごとの profile と desktop。窓の題は出さない)。sign in した profile のメールも出すので、出力を人に見せる前に消す |
+| `link-picker install`・`link-picker uninstall` | 上のとおり |
+| `link-picker --help`・`link-picker --version` | 使い方・版を出す |
+| `link-picker` | 使い方をメッセージ ボックスで出す |
+
+## 仕組み
+
+link-picker は、公開され文書のある Windows の API だけを使います。版 (build) ごとに ID が変わる、文書の無い仮想デスクトップの
+interface (`IVirtualDesktopManagerInternal` など) は使いません。
+
+- **ブラウザになる。** `install` は、ブラウザと同じ形で link-picker を登録します (`StartMenuInternet` の capabilities と、
+  `http`・`https` の URL associations・ProgID・`RegisteredApplications`)。既定にするのは設定の画面でユーザーがします。
+  Chrome・Edge と同じく、登録するコマンドは `"<exe>" --single-argument %1` です。link-picker は生のコマンド ラインの残りを
+  1 つの URL として読むので、引用符を含む URL が引数を足すことはできません。URL は `http`・`https` だけを受け、Chromium 系のブラウザには `--` の後ろに渡します。
+- **ブラウザと profile。** ブラウザは `StartMenuInternet` (HKLM・その 32 bit の view・HKCU) から読みます。知っている
+  Chromium 系のブラウザの profile は、`User Data` のフォルダの `Local State` のファイルの `profile.info_cache` から読みます。
+- **desktop。** 並びと名前は、Explorer が `HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\VirtualDesktops` に置くレジストリの値から読みます。ここは文書のある interface ではなく、変わることがあります。今の desktop は、レジストリの値
+  `CurrentVirtualDesktop` を、link-picker 自身の窓の desktop (`IVirtualDesktopManager::GetWindowDesktopId`) で確かめたものです。
+- **この desktop。** 知っている Chromium 系のブラウザでは、link-picker は選んだブラウザの exe のトップレベルの窓を並べ、窓ごとの profile を AppUserModelID
+  (`SHGetPropertyStoreForWindow`) で見分けます (たとえば `Chrome.UserData.Profile1` は profile のフォルダ `Profile 1`)。その
+  profile の窓が今の desktop にあれば (`IVirtualDesktopManager`)、その窓を手前に出し (最小化なら戻し)、
+  `--profile-directory=<フォルダ> -- <URL>` でブラウザを起こします。ブラウザはその窓にタブを開きます。窓が無いか、0.5 秒のうちに手前に出なければ `--new-window` を足し、新しい窓は今の desktop に開きます。ほかのブラウザでは、今の desktop にそのブラウザの窓があれば手前に出し、URL だけを渡して起こします。
+- **ほかの desktop。** `MoveWindowToDesktop` が動かせるのは自分のプロセスの窓だけです。そこで link-picker は、透明にした自分の窓をその desktop へ動かして手前に出し、Windows は手前の窓のある desktop へ移ります。1 秒のうちに移らなければ、
+  Ctrl+Win+← か → を要るだけ押します (`SendInput`)。移ってから、上と同じに開きます。
+- **手前に出す。** Windows がプログラムに窓を手前に出させるのは、限られた場合だけです。link-picker の窓は最前面で出て、ブラウザを起こした後は、ブラウザの窓が手前に出るか、起こしたプロセスが (動いているブラウザへ URL を渡して) 終わるまで、最長 5 秒待ちます。
+
+設計の文書 (日本語) は
+[docs/superpowers/specs/2026-12-13-link-picker-design.md](docs/superpowers/specs/2026-12-13-link-picker-design.md) にあります。
+
+## 作り方
+
+Rust の 1 つの crate です。Windows に依らない芯が `src/` (試験は Linux でも流れる)、Win32 の呼び出しが `src/win/`
+(`windows` crate) にあります。
+
+- **Windows (MSVC) で作る。** rustup と Visual Studio Build Tools (C++ の道具) があれば `cargo build --release`。版は
+  `rust-toolchain.toml` から rustup が入れます。exe は `target\release\link-picker.exe` です。
+- **Linux・WSL で作る (Nix で cross build)。** `nix/` の flake の devShell に、Rust と MinGW-w64 があります。repository の
+  root で:
+
+  ```sh
+  nix develop "path:$PWD/nix" --command cargo build --release --target x86_64-pc-windows-gnu
+  ```
+
+  exe は `target/x86_64-pc-windows-gnu/release/link-picker.exe` です。`path:` は `nix/` だけを読むので、repository は
+  Nix の store に写されません。
+
+### 試験
+
+```sh
+nix develop "path:$PWD/nix" --command cargo test
+nix develop "path:$PWD/nix" --command cargo clippy --all-targets --target x86_64-pc-windows-gnu -- -D warnings
+```
+
+`cargo test` は、芯の試験 (URL・引数・`Local State`・desktop の ID・AppUserModelID・ブラウザへ渡す引数・登録の値・選ぶ窓の行)
+をどの OS でも流します。Win32 の呼び出しは、Windows 向けの build・clippy・CI で確かめます。
+
+### README の図
+
+上のアニメーションは `docs/images/make_readme_svgs.py` (Python の標準ライブラリだけ) が英語版と日本語版を作ります。SVG を手で直さず、script を直します:
+
+```sh
+python3 docs/images/make_readme_svgs.py          # SVG を書く
+python3 docs/images/make_readme_svgs.py --check  # 書かずに突き合わせる (CI)
+```
+
+### 依存の版
+
+- `Cargo.lock` には、公開から 7 日以上たった版の crate だけを置きます。新しすぎる版は
+  `cargo update -p <crate> --precise <版>` で下げます。
+- `nix/flake.lock` は `nix run 'github:pollenjp/dotfiles?dir=nix#flake-lock-age' -- update nix` で上げます (公開から 7 日以上たった revision を選ぶ。素の `nix flake update` は使わない)。CI が見張ります。
+
+### CI
+
+GitHub Actions を、GitHub の runner だけで流します:
+
+- `ci`: `windows-latest` で `cargo fmt --check`・clippy・試験・MSVC の release build をし、exe を artifact の
+  `link-picker-windows-x64` に上げる。`ubuntu-latest` で `nix/flake.lock` の猶予と、devShell の試験と GNU の cross build を見る。文書だけの変更では流さない。
+- `readme-images`: README の SVG とその alt が script と合うかを見る。
+
+## ライセンス
+
+[MIT](LICENSE)
