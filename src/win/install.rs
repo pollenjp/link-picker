@@ -1,26 +1,34 @@
-//! 置く (`install`) と外す (`uninstall`)。書くのは HKCU と自分のフォルダだけ。
+//! 置く (`install`) と外す (`uninstall`)。書くのは HKCU と自分のフォルダ、スタートメニューのショートカットだけ。
 
 use std::path::{Path, PathBuf};
 
 use windows::Win32::Storage::FileSystem::{MOVEFILE_REPLACE_EXISTING, MoveFileExW};
-use windows::Win32::UI::Shell::{SHCNE_ASSOCCHANGED, SHCNF_IDLIST, SHChangeNotify, ShellExecuteW};
-use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
-use windows::core::{HSTRING, PCWSTR, w};
+use windows::core::HSTRING;
 
-use super::inventory::{DIR_NAME, env_dir, state_dir};
-use super::reg;
+use super::inventory::{DIR_NAME, env_dir, long_path, self_exe, state_dir};
+use super::shell::notify_assoc_changed;
+use super::vdesk::Com;
+use super::{reg, shell, shortcut};
 use crate::browser::same_path;
-use crate::register::{CLASS_KEY, CLIENT_KEY, REGISTERED_APPS_KEY, registration, settings_uri};
+use crate::register::{
+    APP_KEY, CLASS_KEY, CLIENT_KEY, REGISTERED_APPS_KEY, registration, settings_uri,
+};
+use crate::settings::engine::ShortcutState;
+use crate::text::Lang;
+use crate::text::cli as text;
 
 const EXE_NAME: &str = "link-picker.exe";
 
 /// 置き場所 (`%LOCALAPPDATA%\Programs\link-picker`)。
-fn install_dir() -> Result<PathBuf, String> {
-    Ok(env_dir("LOCALAPPDATA")?.join("Programs").join(DIR_NAME))
+fn install_dir(lang: Lang) -> Result<PathBuf, String> {
+    Ok(env_dir("LOCALAPPDATA")
+        .map_err(|e| e.message(lang))?
+        .join("Programs")
+        .join(DIR_NAME))
 }
 
-fn current_exe() -> Result<PathBuf, String> {
-    std::env::current_exe().map_err(|e| format!("この exe の場所が分かりません: {e}"))
+fn current_exe(lang: Lang) -> Result<PathBuf, String> {
+    std::env::current_exe().map_err(|e| text::no_exe_path(lang, &e.to_string()))
 }
 
 fn is_same_file(a: &Path, b: &Path) -> bool {
@@ -30,103 +38,120 @@ fn is_same_file(a: &Path, b: &Path) -> bool {
     }
 }
 
-fn notify_assoc_changed() {
-    // SAFETY: 関連付けが変わったことを shell に知らせるだけ。
-    unsafe { SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST, None, None) };
-}
-
-/// 既定のアプリの設定画面で自分のページを開く。開けたら true。
-fn open_settings() -> bool {
-    let uri = HSTRING::from(settings_uri());
-    // SAFETY: 文字列は呼んでいる間だけ生きていればよい。
-    let result = unsafe {
-        ShellExecuteW(
-            None,
-            w!("open"),
-            &uri,
-            PCWSTR::null(),
-            PCWSTR::null(),
-            SW_SHOWNORMAL,
-        )
+/// スタートメニューに、`exe` を `--settings` で起こすショートカットを置く。link-picker のものでない同じ名前の
+/// ショートカットがあれば置かない。
+fn place_shortcut(exe: &str, log: &mut Vec<String>, lang: Lang) {
+    let path = match shortcut::path() {
+        Ok(path) => path,
+        Err(e) => {
+            log.push(text::shortcut_skipped(lang, &e.message(lang)));
+            return;
+        }
     };
-    result.0 as isize > 32
+    let what = path.display().to_string();
+    if let ShortcutState::Foreign(target) = shortcut::look(&path, exe) {
+        log.push(text::shortcut_foreign(lang, &what, &target));
+        return;
+    }
+    match shortcut::place(&path, exe) {
+        Ok(()) => log.push(text::shortcut_placed(lang, &what)),
+        Err(e) => log.push(text::shortcut_not_placed(lang, &what, &e)),
+    }
 }
 
-/// exe を置き場所に写し、HKCU に登録して、既定のアプリの設定を開く。
-pub fn install() -> Result<String, String> {
-    let dir = install_dir()?;
-    let target = dir.join(EXE_NAME);
-    let current = current_exe()?;
-    let mut log = Vec::new();
-    std::fs::create_dir_all(&dir).map_err(|e| format!("{} を作れません: {e}", dir.display()))?;
-    if is_same_file(&current, &target) {
-        log.push(format!(
-            "この exe が置き場所にあるので写さない: {}",
-            target.display()
-        ));
-    } else {
-        std::fs::copy(&current, &target).map_err(|e| {
-            format!(
-                "{} に写せません: {e}\n選ぶ窓が開いていれば閉じてから打ち直す",
-                target.display()
-            )
-        })?;
-        log.push(format!("写した: {}", target.display()));
+/// link-picker のスタートメニューのショートカットを消す (link-picker のものでなければ残す)。
+fn remove_shortcut(log: &mut Vec<String>, lang: Lang) {
+    let Ok(path) = shortcut::path() else {
+        return;
+    };
+    let what = path.display().to_string();
+    match shortcut::look(&path, &self_exe()) {
+        ShortcutState::Missing => log.push(text::not_there(lang, &what)),
+        ShortcutState::Foreign(target) => log.push(text::shortcut_foreign(lang, &what, &target)),
+        ShortcutState::Ours { .. } => match shortcut::remove(&path) {
+            Ok(()) => log.push(text::removed(lang, &what)),
+            Err(e) => log.push(text::cannot_remove(lang, &what, &e)),
+        },
     }
-    let exe = target.to_string_lossy().into_owned();
-    reg::write_values(&registration(&exe)?)?;
-    notify_assoc_changed();
-    log.push(format!(
-        r"登録した: HKCU\{CLIENT_KEY}・HKCU\{CLASS_KEY}・HKCU\{REGISTERED_APPS_KEY} の LinkPicker"
-    ));
-    if open_settings() {
-        log.push(
-            "既定のアプリの設定を開いた。Link Picker を選び、http と https の既定にする (既定にするのはユーザー)"
-                .to_string(),
-        );
+}
+
+/// exe を置き場所に写し、HKCU に登録し、スタートメニューにショートカットを置いて、既定のアプリの設定を開く。
+pub fn install(lang: Lang) -> Result<String, String> {
+    let _com = Com::init();
+    let dir = install_dir(lang)?;
+    let target = dir.join(EXE_NAME);
+    let current = current_exe(lang)?;
+    let mut log = Vec::new();
+    std::fs::create_dir_all(&dir)
+        .map_err(|e| text::cannot_make_dir(lang, &dir.display().to_string(), &e.to_string()))?;
+    let target_text = target.display().to_string();
+    if is_same_file(&current, &target) {
+        log.push(text::not_copied_same(lang, &target_text));
     } else {
-        log.push(format!(
-            "既定のアプリの設定を開けなかった。設定 → アプリ → 既定のアプリ で Link Picker を選ぶ ({})",
-            settings_uri()
-        ));
+        std::fs::copy(&current, &target)
+            .map_err(|e| text::cannot_copy(lang, &target_text, &e.to_string()))?;
+        log.push(text::copied(lang, &target_text));
+    }
+    // 長い名前で登録する (短い名前のパスから起こしても、同じ exe と分かるように)
+    let exe = long_path(&target).to_string_lossy().into_owned();
+    let values = registration(&exe).map_err(|e| text::exe_not_quotable(lang, &e))?;
+    reg::write_values(&values, lang)?;
+    notify_assoc_changed();
+    let path = |key: &str| reg::hkcu_path(key).unwrap_or_else(|_| key.to_string());
+    log.push(text::registered(
+        lang,
+        &path(CLIENT_KEY),
+        &path(CLASS_KEY),
+        &path(REGISTERED_APPS_KEY),
+        APP_KEY,
+    ));
+    place_shortcut(&exe, &mut log, lang);
+    if std::env::var_os(reg::TEST_REGISTRY).is_some() {
+        // 試験の口があるときは、設定の画面を開かない (設計 §13)
+        log.push(text::test_not_opened(lang).to_string());
+    } else if shell::open(&settings_uri()).is_ok() {
+        log.push(text::opened_default_apps(lang).to_string());
+    } else {
+        log.push(text::could_not_open_default_apps(lang, &settings_uri()));
     }
     Ok(log.join("\n"))
 }
 
-/// 登録を消し、控えと置いた exe を消す。
-pub fn uninstall() -> Result<String, String> {
-    let mut log = reg::remove_registration();
+/// 登録を消し、スタートメニューのショートカット・控えと設定・置いた exe を消す。
+pub fn uninstall(lang: Lang) -> Result<String, String> {
+    let _com = Com::init();
+    let mut log = reg::remove_registration(lang);
     notify_assoc_changed();
+    remove_shortcut(&mut log, lang);
 
     if let Some(state) = state_dir() {
+        let what = state.display().to_string();
         if state.exists() {
             match std::fs::remove_dir_all(&state) {
-                Ok(()) => log.push(format!("消した: {}", state.display())),
-                Err(e) => log.push(format!("消せない: {} ({e})", state.display())),
+                Ok(()) => log.push(text::removed(lang, &what)),
+                Err(e) => log.push(text::cannot_remove(lang, &what, &e.to_string())),
             }
         } else {
-            log.push(format!("無い: {}", state.display()));
+            log.push(text::not_there(lang, &what));
         }
     }
 
-    match install_dir() {
-        Ok(dir) => remove_install_dir(&dir, &mut log)?,
-        Err(e) => log.push(format!("置き場所が分からないので飛ばした: {e}")),
+    match install_dir(lang) {
+        Ok(dir) => remove_install_dir(&dir, &mut log, lang)?,
+        Err(e) => log.push(text::skipped_install_dir(lang, &e)),
     }
-    log.push(
-        "既定のブラウザ (http・https) は、設定 → アプリ → 既定のアプリ で元のブラウザに戻す"
-            .to_string(),
-    );
+    log.push(text::choose_default_again(lang).to_string());
     Ok(log.join("\n"))
 }
 
 /// 置き場所を消す。動いている exe がその中なら、先に %TEMP% へ動かす。
-fn remove_install_dir(dir: &Path, log: &mut Vec<String>) -> Result<(), String> {
+fn remove_install_dir(dir: &Path, log: &mut Vec<String>, lang: Lang) -> Result<(), String> {
+    let what = dir.display().to_string();
     if !dir.exists() {
-        log.push(format!("無い: {}", dir.display()));
+        log.push(text::not_there(lang, &what));
         return Ok(());
     }
-    let current = current_exe()?;
+    let current = current_exe(lang)?;
     let running_inside = match (std::fs::canonicalize(&current), std::fs::canonicalize(dir)) {
         (Ok(exe), Ok(dir)) => exe.starts_with(dir),
         _ => false,
@@ -147,17 +172,21 @@ fn remove_install_dir(dir: &Path, log: &mut Vec<String>) -> Result<(), String> {
         }
         .map_err(|e| {
             format!(
-                "{}\n動いている exe を {} へ動かせません: {e}\n{} は手で消す",
+                "{}\n{}",
                 log.join("\n"),
-                aside.display(),
-                dir.display()
+                text::cannot_move_running(
+                    lang,
+                    &aside.display().to_string(),
+                    &e.to_string(),
+                    &what
+                )
             )
         })?;
-        log.push(format!("動いている exe を動かした: {}", aside.display()));
+        log.push(text::moved_running(lang, &aside.display().to_string()));
     }
     match std::fs::remove_dir_all(dir) {
-        Ok(()) => log.push(format!("消した: {}", dir.display())),
-        Err(e) => log.push(format!("消せない: {} ({e})", dir.display())),
+        Ok(()) => log.push(text::removed(lang, &what)),
+        Err(e) => log.push(text::cannot_remove(lang, &what, &e.to_string())),
     }
     Ok(())
 }

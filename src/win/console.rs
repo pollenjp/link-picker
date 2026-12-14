@@ -9,6 +9,7 @@
 
 use std::io::Write;
 use std::os::windows::io::IntoRawHandle;
+use std::sync::OnceLock;
 
 use windows::Win32::Foundation::HANDLE;
 use windows::Win32::Globalization::{CP_UTF8, WideCharToMultiByte};
@@ -22,6 +23,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 use windows::core::{HSTRING, PCSTR, w};
 
+#[derive(Clone, Copy)]
 enum Sink {
     /// 標準出力がパイプかファイル。字はこの code page で書く。
     Redirected { code_page: u32 },
@@ -68,6 +70,12 @@ fn encode(text: &str, code_page: u32) -> Vec<u8> {
     }
 }
 
+/// 出し先 (1 度だけ決める。親のコンソールにつなぐのは 1 度しかできないので、2 度目の出力も同じ所へ出す)。
+fn sink() -> Sink {
+    static SINK: OnceLock<Sink> = OnceLock::new();
+    *SINK.get_or_init(prepare)
+}
+
 fn prepare() -> Sink {
     // SAFETY: 標準ハンドルを読み、親のコンソールにつなぐだけ。
     unsafe {
@@ -107,7 +115,7 @@ pub fn emit(text: &str, error: bool) {
     if !body.ends_with('\n') {
         body.push('\n');
     }
-    match prepare() {
+    match sink() {
         Sink::None => message_box(None, text, error),
         Sink::Redirected { code_page } => {
             // `| Out-String` はパイプの標準出力しか受けないので、エラーも標準出力へ書く (終了コードで分かる)。

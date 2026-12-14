@@ -4,8 +4,6 @@
 //! 生のコマンドラインの残りを 1 つの URL として読む (Chrome・Edge と同じ形)。`"` を含む URL が引用を
 //! 抜けて引数を足すのを防ぐ。
 
-use std::fmt;
-
 use crate::url::{UrlError, validate_url};
 
 /// 登録したコマンドが URL の前に置くスイッチ。
@@ -26,9 +24,14 @@ pub enum Command {
     Help,
     /// 版を出す。
     Version,
+    /// `--settings` (後ろの引数)。
+    Settings(Vec<String>),
     /// 引数なし。
     NoArgs,
 }
+
+/// 設定のスイッチ (最初の引数のときだけ効く)。
+pub const SETTINGS: &str = "--settings";
 
 /// 引数の誤り。
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -40,28 +43,6 @@ pub enum CliError {
     /// 引数が多すぎる。
     TooMany,
 }
-
-impl fmt::Display for CliError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            CliError::Url(e) => e.fmt(f),
-            CliError::Unknown(arg) => write!(f, "知らない引数です: {arg}"),
-            CliError::TooMany => write!(f, "引数が多すぎます (URL は 1 つだけ渡せます)"),
-        }
-    }
-}
-
-/// 使い方の文。
-pub const USAGE: &str = "\
-使い方:
-  link-picker <URL>      開くブラウザ・profile と desktop を選ぶ窓を出して開く
-  link-picker --list     見つけたブラウザ・profile・desktop・ブラウザの窓を出す
-  link-picker install    %LOCALAPPDATA%\\Programs\\link-picker に置いて登録し、既定のアプリの設定を開く
-  link-picker uninstall  登録を消し、置いた exe と控えを消す
-  link-picker --help     この使い方を出す
-  link-picker --version  版を出す
-
-PowerShell で出力を受けるときは `| Out-String` を付ける (GUI の exe なので、そのままだと待たない)。";
 
 /// 生のコマンドラインから `--single-argument` の後ろの残りを取り出す。
 ///
@@ -105,6 +86,9 @@ pub fn parse(args: &[String], raw_command_line: Option<&str>) -> Result<Command,
             None => args[1..].join(" "),
         };
         return validate_url(&url).map(Command::Pick).map_err(CliError::Url);
+    }
+    if first == SETTINGS {
+        return Ok(Command::Settings(args[1..].to_vec()));
     }
     let command = match first.as_str() {
         "--list" | "list" => Command::List,
@@ -200,6 +184,14 @@ mod tests {
         assert_eq!(parse(&args(&["-h"]), None), Ok(Command::Help));
         assert_eq!(parse(&args(&["--help"]), None), Ok(Command::Help));
         assert_eq!(parse(&args(&["--version"]), None), Ok(Command::Version));
+        assert_eq!(
+            parse(&args(&["--settings"]), None),
+            Ok(Command::Settings(vec![]))
+        );
+        assert_eq!(
+            parse(&args(&["--settings", "set", "lang", "ja"]), None),
+            Ok(Command::Settings(args(&["set", "lang", "ja"])))
+        );
         assert_eq!(
             parse(&args(&["https://e.com"]), None),
             Ok(Command::Pick("https://e.com".to_string()))

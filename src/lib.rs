@@ -12,7 +12,9 @@ pub mod listing;
 pub mod model;
 pub mod profile;
 pub mod register;
+pub mod settings;
 pub mod state;
+pub mod text;
 pub mod url;
 
 #[cfg(windows)]

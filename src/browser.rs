@@ -10,6 +10,8 @@ use crate::profile::Profile;
 pub struct KnownBrowser {
     /// 見せる名前。
     pub name: &'static str,
+    /// 設定の行の名前に使う短い名前 (`chrome` など)。
+    pub id: &'static str,
     /// exe のパスの終わり (小文字、`\` 区切り)。
     pub exe_suffix: &'static str,
     /// User Data のフォルダ (`%LOCALAPPDATA%` から)。
@@ -18,11 +20,13 @@ pub struct KnownBrowser {
 
 const fn known(
     name: &'static str,
+    id: &'static str,
     exe_suffix: &'static str,
     user_data: &'static str,
 ) -> KnownBrowser {
     KnownBrowser {
         name,
+        id,
         exe_suffix,
         user_data,
     }
@@ -32,66 +36,79 @@ const fn known(
 pub const KNOWN_BROWSERS: &[KnownBrowser] = &[
     known(
         "Google Chrome",
+        "chrome",
         r"\google\chrome\application\chrome.exe",
         r"Google\Chrome\User Data",
     ),
     known(
         "Google Chrome Beta",
+        "chrome-beta",
         r"\google\chrome beta\application\chrome.exe",
         r"Google\Chrome Beta\User Data",
     ),
     known(
         "Google Chrome Dev",
+        "chrome-dev",
         r"\google\chrome dev\application\chrome.exe",
         r"Google\Chrome Dev\User Data",
     ),
     known(
         "Google Chrome Canary",
+        "chrome-canary",
         r"\google\chrome sxs\application\chrome.exe",
         r"Google\Chrome SxS\User Data",
     ),
     known(
         "Microsoft Edge",
+        "edge",
         r"\microsoft\edge\application\msedge.exe",
         r"Microsoft\Edge\User Data",
     ),
     known(
         "Microsoft Edge Beta",
+        "edge-beta",
         r"\microsoft\edge beta\application\msedge.exe",
         r"Microsoft\Edge Beta\User Data",
     ),
     known(
         "Microsoft Edge Dev",
+        "edge-dev",
         r"\microsoft\edge dev\application\msedge.exe",
         r"Microsoft\Edge Dev\User Data",
     ),
     known(
         "Microsoft Edge Canary",
+        "edge-canary",
         r"\microsoft\edge sxs\application\msedge.exe",
         r"Microsoft\Edge SxS\User Data",
     ),
     known(
         "Brave",
+        "brave",
         r"\bravesoftware\brave-browser\application\brave.exe",
         r"BraveSoftware\Brave-Browser\User Data",
     ),
     known(
         "Brave Beta",
+        "brave-beta",
         r"\bravesoftware\brave-browser-beta\application\brave.exe",
         r"BraveSoftware\Brave-Browser-Beta\User Data",
     ),
     known(
         "Brave Nightly",
+        "brave-nightly",
         r"\bravesoftware\brave-browser-nightly\application\brave.exe",
         r"BraveSoftware\Brave-Browser-Nightly\User Data",
     ),
     known(
         "Vivaldi",
+        "vivaldi",
         r"\vivaldi\application\vivaldi.exe",
         r"Vivaldi\User Data",
     ),
     known(
         "Chromium",
+        "chromium",
         r"\chromium\application\chrome.exe",
         r"Chromium\User Data",
     ),
@@ -144,12 +161,24 @@ pub struct RegisteredBrowser {
 pub struct Browser {
     /// 見せる名前。
     pub name: String,
+    /// StartMenuInternet の下のキーの名前。
+    pub key: String,
     /// exe のパス。
     pub exe: String,
     /// 知っているブラウザなら、その表の行。
     pub known: Option<&'static KnownBrowser>,
     /// profile の並び (知らないブラウザは空)。
     pub profiles: Vec<Profile>,
+}
+
+impl Browser {
+    /// 設定の行の名前に使う名前。知っているブラウザは表の短い名前、ほかは StartMenuInternet のキー。
+    pub fn id(&self) -> String {
+        match self.known {
+            Some(k) => k.id.to_string(),
+            None => self.key.clone(),
+        }
+    }
 }
 
 fn is_ie(key: &str, exe: &str) -> bool {
@@ -193,6 +222,7 @@ pub fn collect_browsers(
         let profiles = known.map(&load_profiles).unwrap_or_default();
         browsers.push(Browser {
             name,
+            key: entry.key.clone(),
             exe,
             known,
             profiles,
@@ -331,6 +361,48 @@ mod tests {
         assert_eq!(browsers[0].profiles.len(), 1);
         assert!(browsers[2].profiles.is_empty());
         assert_eq!(browsers[2].known, None);
+    }
+
+    #[test]
+    fn known_ids_are_unique() {
+        let mut ids: Vec<&str> = KNOWN_BROWSERS.iter().map(|b| b.id).collect();
+        ids.sort_unstable();
+        ids.dedup();
+        assert_eq!(ids.len(), KNOWN_BROWSERS.len());
+        assert!(
+            ids.iter()
+                .all(|id| !id.is_empty() && !id.contains(['/', ',', '=']))
+        );
+        assert_eq!(
+            identify(r"C:\x\Google\Chrome\Application\chrome.exe")
+                .unwrap()
+                .id,
+            "chrome"
+        );
+    }
+
+    #[test]
+    fn browser_id_is_short_name_or_key() {
+        let browsers = collect_browsers(
+            vec![
+                entry(
+                    "Google Chrome",
+                    None,
+                    r#""C:\Program Files\Google\Chrome\Application\chrome.exe""#,
+                ),
+                entry(
+                    "Firefox-308046B0AF4A39CB",
+                    Some("Mozilla Firefox"),
+                    r#""C:\Program Files\Mozilla Firefox\firefox.exe""#,
+                ),
+            ],
+            "LinkPicker",
+            r"C:\lp\link-picker.exe",
+            |_| vec![],
+        );
+        assert_eq!(browsers[0].id(), "chrome");
+        assert_eq!(browsers[0].key, "Google Chrome");
+        assert_eq!(browsers[1].id(), "Firefox-308046B0AF4A39CB");
     }
 
     #[test]

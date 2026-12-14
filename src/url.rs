@@ -1,7 +1,5 @@
 //! 受け取った URL の確かめ。http・https だけを受ける。
 
-use std::fmt;
-
 /// URL を断るわけ。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum UrlError {
@@ -11,20 +9,6 @@ pub enum UrlError {
     NotHttp(String),
     /// 改行などの制御文字を含む。
     ControlChar,
-}
-
-impl fmt::Display for UrlError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            UrlError::Empty => write!(f, "URL が空です"),
-            UrlError::NotHttp(url) => {
-                write!(f, "http・https の URL でないので開きません: {url}")
-            }
-            UrlError::ControlChar => {
-                write!(f, "URL に改行などの制御文字が入っているので開きません")
-            }
-        }
-    }
 }
 
 /// URL を確かめ、前後の空白を除いたものを返す。

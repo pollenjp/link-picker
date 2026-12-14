@@ -14,12 +14,13 @@ link-picker は、リンクを押すたびに、開くブラウザの profile �
   (ほかのブラウザには URL だけを渡し、どの窓で開くかはブラウザが決めます)。
 - **ほかの desktop も選べる。** ほかの desktop を選ぶと、そこへ移ってから開きます。
 - **キーで選ぶ。** ↑↓・Tab・数字・Enter・Esc で選びます。前に使った profile が選んであるので、Enter だけで開けます。
+- **設定。** 設定の窓と、コマンドから同じ設定ができます: 登録・言語 (英語か日本語)・選ぶ窓に出す行とその並び など。
 
 ## 要るもの
 
 - Windows 11 の x64 (Windows 10 では確かめていません)
 - Windows にブラウザとして登録されたブラウザ (インストーラーが `StartMenuInternet` に登録したもの)。知っている Chromium 系のブラウザは profile ごとに 1 行、ほかのブラウザ (Firefox など) は 1 行で並び、URL だけを渡して起こします。
-- 窓の言葉は日本語です。
+- 窓とコマンドの言葉は英語か日本語です。[設定](#設定)で選ばなければ、Windows の表示言語に合わせます。
 
 ## 入れ方
 
@@ -43,6 +44,7 @@ gh run download $run --repo pollenjp/link-picker --name link-picker-windows-x64 
 - 写した exe を、今のユーザーだけのブラウザとして登録する (管理者の権限は要らない):
   `HKCU\Software\Clients\StartMenuInternet\LinkPicker`・`HKCU\Software\Classes\LinkPickerURL`・
   `HKCU\Software\RegisteredApplications` の値 `LinkPicker`
+- スタートメニューに Link Picker (`%APPDATA%\Microsoft\Windows\Start Menu\Programs\Link Picker.lnk`。[設定](#設定)の窓を開く) を置く
 - `ms-settings:defaultapps?registeredAppUser=LinkPicker` を開く
 
 link-picker は GUI のプログラムなので、PowerShell は終わるのを待ちません。`| Out-String` を付けると、終わるのを待って出力を順に見せます。exe にコード署名はありません。
@@ -55,7 +57,7 @@ exe を自分で作るなら、[作り方](#作り方) へ。
 
 アプリでリンクを押すと、link-picker の窓がカーソルの所に、手前に、今の desktop で出ます。
 
-- 左の列「開くブラウザ」には、profile ごとの行が並びます: `Google Chrome · <profile の名前>  <メール>`
+- 左の列「開くブラウザ」には、profile ごとの行が、[設定](#設定)で選んだ行と並びで並びます: `Google Chrome · <profile の名前>  <メール>`
 - 右の列「開く desktop」は「この desktop」が先頭で、その後にほかの desktop がタスク ビューの順に並びます
 
 | キー | すること |
@@ -66,7 +68,7 @@ exe を自分で作るなら、[作り方](#作り方) へ。
 | Enter・ダブルクリック | リンクを開く |
 | Esc | 何も開かずに窓を閉じる |
 
-- 前に開いたリンクのブラウザと profile、それと「この desktop」が選んであります。link-picker はリンクを開くたびに、そのブラウザと profile (desktop は控えない) を `%APPDATA%\link-picker\state.json` に控えます。
+- 前に開いたリンクのブラウザと profile、それと「この desktop」が選んであります。link-picker はリンクを開くたびに、そのブラウザと profile (desktop は控えない) を `%APPDATA%\link-picker\state.json` に控えます (設定の `remember-last` を off にすると控えません)。
 - 窓の中では IME を切るので、数字はいつも行を選びます。
 - アプリが自分で決めたブラウザで開くリンク (Windows の一部やアプリの一部は Microsoft Edge で開く) は、既定のブラウザを通らないので、link-picker には来ません。
 
@@ -76,8 +78,8 @@ exe を自分で作るなら、[作り方](#作り方) へ。
 & "$env:LOCALAPPDATA\Programs\link-picker\link-picker.exe" uninstall | Out-String
 ```
 
-登録と、控え (`%APPDATA%\link-picker`) と、写した exe (`%LOCALAPPDATA%\Programs\link-picker`) を消します。続けて、
-**設定 → アプリ → 既定のアプリ** で既定のブラウザを選び直します。
+登録と、link-picker のスタートメニューのショートカットと、設定と控え (`%APPDATA%\link-picker`) と、写した exe
+(`%LOCALAPPDATA%\Programs\link-picker`) を消します。続けて、**設定 → アプリ → 既定のアプリ** で既定のブラウザを選び直します。
 
 動いている exe は自分を消せないので、`uninstall` を打った写しは先に自分を
 `%TEMP%\link-picker-uninstalled-<process の ID>.exe` へ動かし、消すまでそこに残ります。artifact を落としたフォルダも残ります。
@@ -88,9 +90,66 @@ exe を自分で作るなら、[作り方](#作り方) へ。
 | --- | --- |
 | `link-picker <URL>` | `http`・`https` の URL について選ぶ窓を出す (Windows は `link-picker --single-argument <URL>` で起こす) |
 | `link-picker --list` | 何も変えずに出す: ブラウザと profile・desktop・今の desktop・ブラウザの窓 (窓ごとの profile と desktop。窓の題は出さない)。sign in した profile のメールも出すので、出力を人に見せる前に消す |
+| `link-picker --settings …` | 設定を読む・変える ([設定](#設定)) |
 | `link-picker install`・`link-picker uninstall` | 上のとおり |
 | `link-picker --help`・`link-picker --version` | 使い方・版を出す |
-| `link-picker` | 使い方をメッセージ ボックスで出す |
+| `link-picker` | 設定の窓を開く (exe のダブルクリックも同じ) |
+
+## 設定
+
+![アニメーション: link-picker の設定の窓 (日本語)。節は 登録 (この exe で登録してあり、既定のブラウザは Link Picker)・言語・前の選択・ブラウザと profile (Google Chrome · 仕事、Google Chrome · 個人、Microsoft Edge · 試験。それぞれにチェックボックス)・スタートメニューと置き場所。Microsoft Edge · 試験 のチェックを外すと、選ぶ窓にその行が出なくなる。続けて言語で English を選ぶと、窓の字がすぐ英語に替わる。](docs/images/readme-2-settings.ja.svg)
+
+設定の窓は、スタートメニュー (Link Picker)・`link-picker.exe` のダブルクリック・`link-picker --settings` で開きます。
+ログオンごとに 1 つで、もう一度開くと前の窓が手前に出ます。変えたことはすぐ効きます。窓は手前に出るたびに読み直すので、コマンドで変えたことも映ります。
+
+- **登録。** この exe でブラウザとして登録してあるか、`http` と `https` の既定が Link Picker か。
+  **既定のアプリの設定を開く** で設定の画面の Link Picker のページを開き、そこで既定にします。
+  **登録し直す**・**登録を外す** は、`install`・`uninstall` と同じく登録を書く・消します (exe は写さず、消しません)。
+- **言語。** English・日本語・Windows の表示言語に合わせる (既定)。窓とコマンドの言葉がすぐ替わります。
+- **前の選択。** 前に開いたブラウザと profile を選んでおくか。**控えを消す** で控えを消します。
+- **ブラウザと profile。** チェックを外した行は、選ぶ窓に出しません。**上へ**・**下へ** で並びを変えます。全部の行を外すと、選ぶ窓は全部を出します。
+- **スタートメニューと置き場所。** この窓を開くスタートメニューのショートカット・版・exe のフォルダ。
+
+### コマンドで
+
+`link-picker --settings` で、script から同じ設定ができます:
+
+| コマンド | すること |
+| --- | --- |
+| `link-picker --settings list [--json]` | すべての設定: 今の値・既定・今のようすを出す |
+| `link-picker --settings get <名前> [--json]` | 1 つの設定の今の値を出す |
+| `link-picker --settings set <名前> <値>`・`… set <名前>=<値> …` | そうする |
+| `link-picker --settings check <名前>=<値> … [--json]` | 比べる: 終了コードは、全部同じなら 0、違うものがあれば 1、誤りか読めない値があれば 2 |
+| `link-picker --settings forget-last` | 控えを消す |
+| `link-picker --settings open-default-apps`・`… open-folder` | 既定のアプリの設定の Link Picker のページ・exe のフォルダを開く |
+| `link-picker --settings help` | 語と設定の一覧を出す |
+
+| 設定 | 値 | 既定 | 置き場所 |
+| --- | --- | --- | --- |
+| `registered` | `on`・`off` | — | `HKCU` の登録 ([入れ方](#入れ方))。この exe で |
+| `default-browser` | `on`・`off` (読むだけ) | — | Windows の `http` と `https` の既定 |
+| `lang` | `en`・`ja`・`default` | `default` | `%APPDATA%\link-picker\settings.json` |
+| `remember-last` | `on`・`off` | `on` | `settings.json` |
+| `browser.<行>` | `on`・`off` | `on` | `settings.json` |
+| `browser-order` | `<行>,<行>,…`・`default` | `default` | `settings.json` |
+| `start-menu` | `on`・`off` | `off` | `%APPDATA%\Microsoft\Windows\Start Menu\Programs\Link Picker.lnk` |
+
+- 行の名前は、ブラウザと (あれば) profile のフォルダ名です: `chrome/Default`・`edge/Profile 1`。
+  link-picker の知っている Chromium 系のブラウザには短い名前があり (`chrome`・`chrome-beta`・`chrome-dev`・`chrome-canary`・`edge` とその版・`brave`・`brave-beta`・`brave-nightly`・`vivaldi`・`chromium`)、ほかのブラウザは `StartMenuInternet` のキーの名前です。`list` が全部の行を出します。
+- `browser-order` は、書いた行をその順に前へ出し、ほかの行をその後ろにいつもの並びで置きます。
+- `set` は、`settings.json` の設定を 1 度に書いてから、登録、ショートカットの順にします。打ち直しても何も変えません。できなかったものがあれば終了コード 1 で、その行にわけを出します。
+- `default-browser` は読むだけです。既定のブラウザを選べるのはユーザーだけで、既定のアプリの設定で選びます。
+- `remember-last` を off にすると、控えも書きません。
+- `settings.json` は知らないフィールドを残し、受け付けない値は既定として扱います。
+- コマンドの言葉も `lang` に従います。名前・値・JSON はどちらの言語でも同じです。
+
+たとえば PowerShell で:
+
+```powershell
+$lp = "$env:LOCALAPPDATA\Programs\link-picker\link-picker.exe"
+& $lp --settings check registered=on default-browser=on | Out-String
+& $lp --settings set lang=ja "browser.edge/Default=off" | Out-String
+```
 
 ## 仕組み
 
@@ -114,7 +173,8 @@ interface (`IVirtualDesktopManagerInternal` など) は使いません。
 - **手前に出す。** Windows がプログラムに窓を手前に出させるのは、限られた場合だけです。link-picker の窓は最前面で出て、ブラウザを起こした後は、ブラウザの窓が手前に出るか、起こしたプロセスが (動いているブラウザへ URL を渡して) 終わるまで、最長 5 秒待ちます。
 
 設計の文書 (日本語) は
-[docs/superpowers/specs/2026-12-13-link-picker-design.md](docs/superpowers/specs/2026-12-13-link-picker-design.md) にあります。
+[docs/superpowers/specs/2026-12-13-link-picker-design.md](docs/superpowers/specs/2026-12-13-link-picker-design.md) と、設定については
+[docs/superpowers/specs/2026-12-14-settings-design.md](docs/superpowers/specs/2026-12-14-settings-design.md) にあります。
 
 ## 作り方
 
@@ -140,12 +200,12 @@ nix develop "path:$PWD/nix" --command cargo test
 nix develop "path:$PWD/nix" --command cargo clippy --all-targets --target x86_64-pc-windows-gnu -- -D warnings
 ```
 
-`cargo test` は、芯の試験 (URL・引数・`Local State`・desktop の ID・AppUserModelID・ブラウザへ渡す引数・登録の値・選ぶ窓の行)
-をどの OS でも流します。Win32 の呼び出しは、Windows 向けの build・clippy・CI で確かめます。
+`cargo test` は、芯の試験 (URL・引数・`Local State`・desktop の ID・AppUserModelID・ブラウザへ渡す引数・登録の値・選ぶ窓の行・偽の OS で流す設定とそのコマンド)
+をどの OS でも流します。Windows ではほかに `tests/settings.rs` を流します。build した exe を、`APPDATA` と `LOCALAPPDATA` を一時フォルダに、`LINK_PICKER_TEST_REGISTRY` を `HKCU` の下の一時のキーに向けて起こすので、本物の登録・設定・スタートメニューには触れません。設定の窓の試験は `CI` があるときだけ流します。
 
 ### README の図
 
-上のアニメーションは `docs/images/make_readme_svgs.py` (Python の標準ライブラリだけ) が英語版と日本語版を作ります。SVG を手で直さず、script を直します:
+上のアニメーションは `docs/images/make_readme_svgs.py` (Python の標準ライブラリだけ) が、どれも英語版と日本語版を作ります。SVG を手で直さず、script を直します:
 
 ```sh
 python3 docs/images/make_readme_svgs.py          # SVG を書く
@@ -162,7 +222,7 @@ python3 docs/images/make_readme_svgs.py --check  # 書かずに突き合わせ�
 
 GitHub Actions を、GitHub の runner だけで流します:
 
-- `ci`: `windows-latest` で `cargo fmt --check`・clippy・試験・MSVC の release build をし、exe を artifact の
+- `ci`: `windows-latest` で `cargo fmt --check`・clippy・試験 (build した exe と設定の窓の試験も)・MSVC の release build をし、exe を artifact の
   `link-picker-windows-x64` に上げる。`ubuntu-latest` で `nix/flake.lock` の猶予と、devShell の試験と GNU の cross build を見る。文書だけの変更では流さない。
 - `readme-images`: README の SVG とその alt が script と合うかを見る。
 
