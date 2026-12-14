@@ -698,7 +698,7 @@ pub fn run(url: String, lang: Lang) -> i32 {
         console::message_box(None, text::no_browsers(lang), true);
         return 1;
     }
-    let rows = browser_rows(&browsers);
+    let rows = browser_rows(&browsers, &[], &[]);
     let initial = initial_row(&rows, &browsers, inventory::load_state().as_ref());
     let desktops = reg::desktops();
     let registry_current = reg::current_desktop();

@@ -123,6 +123,7 @@ mod tests {
     fn listing_mentions_profiles_desktops_and_windows() {
         let chrome = Browser {
             name: "Google Chrome".to_string(),
+            key: "Google Chrome".to_string(),
             exe: r"C:\Program Files\Google\Chrome\Application\chrome.exe".to_string(),
             known: Some(&KNOWN_BROWSERS[0]),
             profiles: vec![
