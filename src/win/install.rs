@@ -10,17 +10,24 @@ use windows::core::{HSTRING, PCWSTR, w};
 use super::inventory::{DIR_NAME, env_dir, state_dir};
 use super::reg;
 use crate::browser::same_path;
-use crate::register::{CLASS_KEY, CLIENT_KEY, REGISTERED_APPS_KEY, registration, settings_uri};
+use crate::register::{
+    APP_KEY, CLASS_KEY, CLIENT_KEY, REGISTERED_APPS_KEY, registration, settings_uri,
+};
+use crate::text::Lang;
+use crate::text::cli as text;
 
 const EXE_NAME: &str = "link-picker.exe";
 
 /// 置き場所 (`%LOCALAPPDATA%\Programs\link-picker`)。
-fn install_dir() -> Result<PathBuf, String> {
-    Ok(env_dir("LOCALAPPDATA")?.join("Programs").join(DIR_NAME))
+fn install_dir(lang: Lang) -> Result<PathBuf, String> {
+    Ok(env_dir("LOCALAPPDATA")
+        .map_err(|e| e.message(lang))?
+        .join("Programs")
+        .join(DIR_NAME))
 }
 
-fn current_exe() -> Result<PathBuf, String> {
-    std::env::current_exe().map_err(|e| format!("この exe の場所が分かりません: {e}"))
+fn current_exe(lang: Lang) -> Result<PathBuf, String> {
+    std::env::current_exe().map_err(|e| text::no_exe_path(lang, &e.to_string()))
 }
 
 fn is_same_file(a: &Path, b: &Path) -> bool {
@@ -53,80 +60,73 @@ fn open_settings() -> bool {
 }
 
 /// exe を置き場所に写し、HKCU に登録して、既定のアプリの設定を開く。
-pub fn install() -> Result<String, String> {
-    let dir = install_dir()?;
+pub fn install(lang: Lang) -> Result<String, String> {
+    let dir = install_dir(lang)?;
     let target = dir.join(EXE_NAME);
-    let current = current_exe()?;
+    let current = current_exe(lang)?;
     let mut log = Vec::new();
-    std::fs::create_dir_all(&dir).map_err(|e| format!("{} を作れません: {e}", dir.display()))?;
+    std::fs::create_dir_all(&dir)
+        .map_err(|e| text::cannot_make_dir(lang, &dir.display().to_string(), &e.to_string()))?;
+    let target_text = target.display().to_string();
     if is_same_file(&current, &target) {
-        log.push(format!(
-            "この exe が置き場所にあるので写さない: {}",
-            target.display()
-        ));
+        log.push(text::not_copied_same(lang, &target_text));
     } else {
-        std::fs::copy(&current, &target).map_err(|e| {
-            format!(
-                "{} に写せません: {e}\n選ぶ窓が開いていれば閉じてから打ち直す",
-                target.display()
-            )
-        })?;
-        log.push(format!("写した: {}", target.display()));
+        std::fs::copy(&current, &target)
+            .map_err(|e| text::cannot_copy(lang, &target_text, &e.to_string()))?;
+        log.push(text::copied(lang, &target_text));
     }
     let exe = target.to_string_lossy().into_owned();
-    reg::write_values(&registration(&exe)?)?;
+    let values = registration(&exe).map_err(|e| text::exe_not_quotable(lang, &e))?;
+    reg::write_values(&values, lang)?;
     notify_assoc_changed();
-    log.push(format!(
-        r"登録した: HKCU\{CLIENT_KEY}・HKCU\{CLASS_KEY}・HKCU\{REGISTERED_APPS_KEY} の LinkPicker"
+    log.push(text::registered(
+        lang,
+        CLIENT_KEY,
+        CLASS_KEY,
+        REGISTERED_APPS_KEY,
+        APP_KEY,
     ));
     if open_settings() {
-        log.push(
-            "既定のアプリの設定を開いた。Link Picker を選び、http と https の既定にする (既定にするのはユーザー)"
-                .to_string(),
-        );
+        log.push(text::opened_default_apps(lang).to_string());
     } else {
-        log.push(format!(
-            "既定のアプリの設定を開けなかった。設定 → アプリ → 既定のアプリ で Link Picker を選ぶ ({})",
-            settings_uri()
-        ));
+        log.push(text::could_not_open_default_apps(lang, &settings_uri()));
     }
     Ok(log.join("\n"))
 }
 
 /// 登録を消し、控えと置いた exe を消す。
-pub fn uninstall() -> Result<String, String> {
-    let mut log = reg::remove_registration();
+pub fn uninstall(lang: Lang) -> Result<String, String> {
+    let mut log = reg::remove_registration(lang);
     notify_assoc_changed();
 
     if let Some(state) = state_dir() {
+        let what = state.display().to_string();
         if state.exists() {
             match std::fs::remove_dir_all(&state) {
-                Ok(()) => log.push(format!("消した: {}", state.display())),
-                Err(e) => log.push(format!("消せない: {} ({e})", state.display())),
+                Ok(()) => log.push(text::removed(lang, &what)),
+                Err(e) => log.push(text::cannot_remove(lang, &what, &e.to_string())),
             }
         } else {
-            log.push(format!("無い: {}", state.display()));
+            log.push(text::not_there(lang, &what));
         }
     }
 
-    match install_dir() {
-        Ok(dir) => remove_install_dir(&dir, &mut log)?,
-        Err(e) => log.push(format!("置き場所が分からないので飛ばした: {e}")),
+    match install_dir(lang) {
+        Ok(dir) => remove_install_dir(&dir, &mut log, lang)?,
+        Err(e) => log.push(text::skipped_install_dir(lang, &e)),
     }
-    log.push(
-        "既定のブラウザ (http・https) は、設定 → アプリ → 既定のアプリ で元のブラウザに戻す"
-            .to_string(),
-    );
+    log.push(text::choose_default_again(lang).to_string());
     Ok(log.join("\n"))
 }
 
 /// 置き場所を消す。動いている exe がその中なら、先に %TEMP% へ動かす。
-fn remove_install_dir(dir: &Path, log: &mut Vec<String>) -> Result<(), String> {
+fn remove_install_dir(dir: &Path, log: &mut Vec<String>, lang: Lang) -> Result<(), String> {
+    let what = dir.display().to_string();
     if !dir.exists() {
-        log.push(format!("無い: {}", dir.display()));
+        log.push(text::not_there(lang, &what));
         return Ok(());
     }
-    let current = current_exe()?;
+    let current = current_exe(lang)?;
     let running_inside = match (std::fs::canonicalize(&current), std::fs::canonicalize(dir)) {
         (Ok(exe), Ok(dir)) => exe.starts_with(dir),
         _ => false,
@@ -147,17 +147,21 @@ fn remove_install_dir(dir: &Path, log: &mut Vec<String>) -> Result<(), String> {
         }
         .map_err(|e| {
             format!(
-                "{}\n動いている exe を {} へ動かせません: {e}\n{} は手で消す",
+                "{}\n{}",
                 log.join("\n"),
-                aside.display(),
-                dir.display()
+                text::cannot_move_running(
+                    lang,
+                    &aside.display().to_string(),
+                    &e.to_string(),
+                    &what
+                )
             )
         })?;
-        log.push(format!("動いている exe を動かした: {}", aside.display()));
+        log.push(text::moved_running(lang, &aside.display().to_string()));
     }
     match std::fs::remove_dir_all(dir) {
-        Ok(()) => log.push(format!("消した: {}", dir.display())),
-        Err(e) => log.push(format!("消せない: {} ({e})", dir.display())),
+        Ok(()) => log.push(text::removed(lang, &what)),
+        Err(e) => log.push(text::cannot_remove(lang, &what, &e.to_string())),
     }
     Ok(())
 }

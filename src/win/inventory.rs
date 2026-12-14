@@ -10,19 +10,40 @@ use crate::listing::{WindowInfo, format_listing};
 use crate::profile::parse_local_state;
 use crate::register::APP_KEY;
 use crate::state::{Choice, parse_state, state_json};
+use crate::text::Lang;
+use crate::text::cli as text;
 
 /// 控えや置き場所のフォルダの名前。
 pub const DIR_NAME: &str = "link-picker";
 
+/// 環境変数のフォルダを使えないわけ。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum EnvDirError {
+    /// 無い。
+    Missing(String),
+    /// 絶対パスでない (名前と値)。
+    NotAbsolute(String, String),
+}
+
+impl EnvDirError {
+    /// わけの文。
+    pub fn message(&self, lang: Lang) -> String {
+        match self {
+            EnvDirError::Missing(name) => text::env_missing(lang, name),
+            EnvDirError::NotAbsolute(name, value) => text::env_not_absolute(lang, name, value),
+        }
+    }
+}
+
 /// 環境変数の値のフォルダ。無い・絶対パスでなければ Err (空の値から相対パスを作って、今のフォルダの
 /// 下を消したり読んだりしないように)。
-pub fn env_dir(name: &str) -> Result<PathBuf, String> {
-    let value = std::env::var_os(name).ok_or_else(|| format!("環境変数 {name} がありません"))?;
+pub fn env_dir(name: &str) -> Result<PathBuf, EnvDirError> {
+    let value = std::env::var_os(name).ok_or_else(|| EnvDirError::Missing(name.to_string()))?;
     let path = PathBuf::from(value);
     if !path.is_absolute() {
-        return Err(format!(
-            "環境変数 {name} が絶対パスでありません: '{}'",
-            path.display()
+        return Err(EnvDirError::NotAbsolute(
+            name.to_string(),
+            path.display().to_string(),
         ));
     }
     Ok(path)
@@ -53,7 +74,7 @@ pub fn browsers() -> Vec<Browser> {
 }
 
 /// `--list` の文。
-pub fn listing() -> String {
+pub fn listing(lang: Lang) -> String {
     let browsers = browsers();
     let desktops = reg::desktops();
     let current = reg::current_desktop();
@@ -63,6 +84,7 @@ pub fn listing() -> String {
         .map(|w| w.info)
         .collect();
     format_listing(
+        lang,
         env!("CARGO_PKG_VERSION"),
         &browsers,
         &desktops,

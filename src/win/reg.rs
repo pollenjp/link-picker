@@ -8,6 +8,8 @@ use super::wide::expand_env;
 use crate::browser::RegisteredBrowser;
 use crate::desktop::{Desktop, Guid, desktops_from, parse_desktop_ids};
 use crate::register::{APP_KEY, CLASS_KEY, CLIENT_KEY, REGISTERED_APPS_KEY, RegValue};
+use crate::text::Lang;
+use crate::text::cli as text;
 
 const START_MENU_INTERNET: &str = r"SOFTWARE\Clients\StartMenuInternet";
 const VIRTUAL_DESKTOPS: &str =
@@ -73,13 +75,13 @@ pub fn current_desktop() -> Option<Guid> {
 }
 
 /// HKCU に値を書く。
-pub fn write_values(values: &[RegValue]) -> Result<(), String> {
+pub fn write_values(values: &[RegValue], lang: Lang) -> Result<(), String> {
     for v in values {
         let key = CURRENT_USER
             .create(&v.key)
-            .map_err(|e| format!(r"HKCU\{} を作れません: {e}", v.key))?;
+            .map_err(|e| text::reg_cannot_create(lang, &v.key, &e.to_string()))?;
         key.set_string(&v.name, &v.data)
-            .map_err(|e| format!(r"HKCU\{} の値 '{}' を書けません: {e}", v.key, v.name))?;
+            .map_err(|e| text::reg_cannot_write(lang, &v.key, &v.name, &e.to_string()))?;
     }
     Ok(())
 }
@@ -89,13 +91,14 @@ fn is_not_found(e: &Error) -> bool {
 }
 
 /// 登録を消す。消したもの・無かったもの・消せなかったものを 1 行ずつ返す。
-pub fn remove_registration() -> Vec<String> {
+pub fn remove_registration(lang: Lang) -> Vec<String> {
     let mut log = Vec::new();
     for key in [CLIENT_KEY, CLASS_KEY] {
+        let what = format!(r"HKCU\{key}");
         match CURRENT_USER.remove_tree(key) {
-            Ok(()) => log.push(format!(r"消した: HKCU\{key}")),
-            Err(e) if is_not_found(&e) => log.push(format!(r"無い: HKCU\{key}")),
-            Err(e) => log.push(format!(r"消せない: HKCU\{key} ({e})")),
+            Ok(()) => log.push(text::removed(lang, &what)),
+            Err(e) if is_not_found(&e) => log.push(text::not_there(lang, &what)),
+            Err(e) => log.push(text::cannot_remove(lang, &what, &e.to_string())),
         }
     }
     let removed = CURRENT_USER
@@ -104,14 +107,11 @@ pub fn remove_registration() -> Vec<String> {
         .write()
         .open(REGISTERED_APPS_KEY)
         .and_then(|k| k.remove_value(APP_KEY));
+    let what = text::reg_value(lang, REGISTERED_APPS_KEY, APP_KEY);
     match removed {
-        Ok(()) => log.push(format!(r"消した: HKCU\{REGISTERED_APPS_KEY} の {APP_KEY}")),
-        Err(e) if is_not_found(&e) => {
-            log.push(format!(r"無い: HKCU\{REGISTERED_APPS_KEY} の {APP_KEY}"))
-        }
-        Err(e) => log.push(format!(
-            r"消せない: HKCU\{REGISTERED_APPS_KEY} の {APP_KEY} ({e})"
-        )),
+        Ok(()) => log.push(text::removed(lang, &what)),
+        Err(e) if is_not_found(&e) => log.push(text::not_there(lang, &what)),
+        Err(e) => log.push(text::cannot_remove(lang, &what, &e.to_string())),
     }
     log
 }

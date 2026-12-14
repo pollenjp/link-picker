@@ -6,6 +6,8 @@ use std::fmt::Write as _;
 use crate::aumid::profile_dir_for;
 use crate::browser::{Browser, same_path};
 use crate::desktop::{Desktop, Guid};
+use crate::text::Lang;
+use crate::text::cli::listing;
 
 /// ブラウザの窓 1 つ。
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -23,35 +25,38 @@ pub struct WindowInfo {
 }
 
 /// 窓の profile を見せる文。
-pub fn window_profile(window: &WindowInfo, browser: Option<&Browser>) -> String {
+pub fn window_profile(lang: Lang, window: &WindowInfo, browser: Option<&Browser>) -> String {
+    let t = listing(lang);
     match (browser, window.aumid.as_deref()) {
         (Some(b), _) if b.profiles.is_empty() => "-".to_string(),
         (Some(b), Some(aumid)) => profile_dir_for(aumid, &b.profiles)
             .map(str::to_string)
-            .unwrap_or_else(|| "(profile の窓でない)".to_string()),
-        (Some(_), None) => "(AUMID なし)".to_string(),
+            .unwrap_or_else(|| t.not_profile_window.to_string()),
+        (Some(_), None) => t.no_aumid.to_string(),
         (None, _) => "-".to_string(),
     }
 }
 
 /// 一覧の文を作る。
 pub fn format_listing(
+    lang: Lang,
     version: &str,
     browsers: &[Browser],
     desktops: &[Desktop],
     current: Option<Guid>,
     windows: &[WindowInfo],
 ) -> String {
+    let t = listing(lang);
     let mut out = String::new();
     let _ = writeln!(out, "link-picker {version}");
 
-    let _ = writeln!(out, "\nブラウザ ({})", browsers.len());
+    let _ = writeln!(out, "\n{} ({})", t.browsers, browsers.len());
     for b in browsers {
         let _ = writeln!(out, "  {}  {}", b.name, b.exe);
         if b.known.is_none() {
-            let _ = writeln!(out, "    (Chromium 系でないので profile を読まない)");
+            let _ = writeln!(out, "    {}", t.not_chromium);
         } else if b.profiles.is_empty() {
-            let _ = writeln!(out, "    (profile が見つからない)");
+            let _ = writeln!(out, "    {}", t.no_profiles);
         }
         for p in &b.profiles {
             let email = p.email.as_deref().unwrap_or("");
@@ -66,17 +71,23 @@ pub fn format_listing(
             .unwrap_or_else(|| id.to_string()),
         None => "?".to_string(),
     };
-    let _ = writeln!(out, "\ndesktop ({})  今: {current_text}", desktops.len());
+    let _ = writeln!(
+        out,
+        "\n{} ({})  {} {current_text}",
+        t.desktops,
+        desktops.len(),
+        t.current
+    );
     for d in desktops {
         let mark = if Some(d.id) == current {
-            "  ← 今"
+            format!("  {}", t.current_mark)
         } else {
-            ""
+            String::new()
         };
-        let _ = writeln!(out, "  {}  {}  {}{mark}", d.number, d.id, d.label());
+        let _ = writeln!(out, "  {}  {}  {}{mark}", d.number, d.id, d.label(lang));
     }
 
-    let _ = writeln!(out, "\nブラウザの窓 ({})", windows.len());
+    let _ = writeln!(out, "\n{} ({})", t.windows, windows.len());
     for w in windows {
         let browser = browsers.iter().find(|b| same_path(&b.exe, &w.exe));
         let name = browser.map(|b| b.name.as_str()).unwrap_or(&w.exe);
@@ -87,12 +98,16 @@ pub fn format_listing(
             None => "?".to_string(),
         };
         let aumid = w.aumid.as_deref().unwrap_or("-");
-        let minimized = if w.minimized { "  最小化" } else { "" };
+        let minimized = if w.minimized {
+            format!("  {}", t.minimized)
+        } else {
+            String::new()
+        };
         let _ = writeln!(
             out,
             "  {:#010x}  {name}  profile={}  desktop={desktop}  aumid={aumid}{minimized}",
             w.hwnd,
-            window_profile(w, browser),
+            window_profile(lang, w, browser),
         );
     }
     out
@@ -151,7 +166,14 @@ mod tests {
                 minimized: true,
             },
         ];
-        let text = format_listing("0.1.0", &[chrome], &desktops, Some(Guid(2)), &windows);
+        let text = format_listing(
+            Lang::Ja,
+            "0.1.0",
+            std::slice::from_ref(&chrome),
+            &desktops,
+            Some(Guid(2)),
+            &windows,
+        );
         assert!(text.contains("Profile 1   Work  a@example.com"), "{text}");
         assert!(text.contains("desktop (2)  今: 2"), "{text}");
         assert!(text.contains("デスクトップ 2  ← 今"), "{text}");
@@ -164,6 +186,23 @@ mod tests {
         assert!(
             text.contains("profile=(profile の窓でない)  desktop=1  aumid=Chrome._crx_abc  最小化"),
             "{text}"
+        );
+        let en = format_listing(
+            Lang::En,
+            "0.1.0",
+            &[chrome],
+            &desktops,
+            Some(Guid(2)),
+            &windows,
+        );
+        assert!(en.contains("Browsers (1)"), "{en}");
+        assert!(en.contains("Desktops (2)  current: 2"), "{en}");
+        assert!(en.contains("Desktop 2  ← current"), "{en}");
+        assert!(
+            en.contains(
+                "profile=(not a profile's window)  desktop=1  aumid=Chrome._crx_abc  minimized"
+            ),
+            "{en}"
         );
     }
 }

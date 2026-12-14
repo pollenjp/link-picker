@@ -11,6 +11,7 @@ on:
       - "README.ja.md"
       - "src/model.rs"
       - "src/desktop.rs"
+      - "src/text/**"
       - "src/win/picker.rs"
       - ".github/workflows/readme-images.yml"
   pull_request:

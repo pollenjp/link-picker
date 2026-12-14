@@ -4,8 +4,6 @@
 //! 生のコマンドラインの残りを 1 つの URL として読む (Chrome・Edge と同じ形)。`"` を含む URL が引用を
 //! 抜けて引数を足すのを防ぐ。
 
-use std::fmt;
-
 use crate::url::{UrlError, validate_url};
 
 /// 登録したコマンドが URL の前に置くスイッチ。
@@ -40,28 +38,6 @@ pub enum CliError {
     /// 引数が多すぎる。
     TooMany,
 }
-
-impl fmt::Display for CliError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            CliError::Url(e) => e.fmt(f),
-            CliError::Unknown(arg) => write!(f, "知らない引数です: {arg}"),
-            CliError::TooMany => write!(f, "引数が多すぎます (URL は 1 つだけ渡せます)"),
-        }
-    }
-}
-
-/// 使い方の文。
-pub const USAGE: &str = "\
-使い方:
-  link-picker <URL>      開くブラウザ・profile と desktop を選ぶ窓を出して開く
-  link-picker --list     見つけたブラウザ・profile・desktop・ブラウザの窓を出す
-  link-picker install    %LOCALAPPDATA%\\Programs\\link-picker に置いて登録し、既定のアプリの設定を開く
-  link-picker uninstall  登録を消し、置いた exe と控えを消す
-  link-picker --help     この使い方を出す
-  link-picker --version  版を出す
-
-PowerShell で出力を受けるときは `| Out-String` を付ける (GUI の exe なので、そのままだと待たない)。";
 
 /// 生のコマンドラインから `--single-argument` の後ろの残りを取り出す。
 ///

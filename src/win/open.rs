@@ -32,9 +32,13 @@ use crate::browser::Browser;
 use crate::desktop::{Desktop, Guid};
 use crate::launch::{chromium_args, plain_args};
 use crate::profile::Profile;
+use crate::text::Lang;
+use crate::text::picker as text;
 
 /// 開く頼み。
 pub struct Request<'a> {
+    /// 字の言語。
+    pub lang: Lang,
     /// 選ぶ窓。
     pub picker: HWND,
     /// 開く URL。
@@ -161,7 +165,7 @@ fn send_switch_keys(right: bool) {
 fn switch_to(req: &Request<'_>, target: &Desktop, vdm: &Vdm) -> Result<(), String> {
     let picker = req.picker;
     vdm.move_to(picker, target.id)
-        .map_err(|e| format!("選ぶ窓を{}へ動かせません: {e}", target.label()))?;
+        .map_err(|e| text::cannot_move_window(req.lang, &target.label(req.lang), &e.to_string()))?;
     let arrived = || vdm.is_on_current(picker) == Some(true);
 
     // 前に出た窓のある desktop へ Windows が移る。
@@ -195,7 +199,7 @@ fn switch_to(req: &Request<'_>, target: &Desktop, vdm: &Vdm) -> Result<(), Strin
     if let Some(start) = req.start {
         let _ = vdm.move_to(picker, start);
     }
-    Err(format!("{}へ移れませんでした", target.label()))
+    Err(text::could_not_switch(req.lang, &target.label(req.lang)))
 }
 
 /// 今の desktop にある、選んだ profile の窓 (手前のもの)。
@@ -253,9 +257,7 @@ pub fn open(req: &Request<'_>) -> Result<(), String> {
 fn open_hidden(req: &Request<'_>) -> Result<(), String> {
     let here = match req.target {
         Some(target) => {
-            let vdm = req
-                .vdm
-                .ok_or("仮想デスクトップの API を使えないので、ほかの desktop へ移れません")?;
+            let vdm = req.vdm.ok_or(text::no_desktop_api(req.lang))?;
             switch_to(req, target, vdm)?;
             Some(target.id)
         }
@@ -272,7 +274,7 @@ fn open_hidden(req: &Request<'_>) -> Result<(), String> {
     let mut child = Command::new(&req.browser.exe)
         .args(&args)
         .spawn()
-        .map_err(|e| format!("{} を起こせません: {e}", req.browser.name))?;
+        .map_err(|e| text::cannot_start(req.lang, &req.browser.name, &e.to_string()))?;
 
     // 手前の窓の権利を持ったまま、ブラウザが前に出るか、起こしたプロセスが (動いているブラウザへ
     // 渡し終えて) 終わるまで待つ。

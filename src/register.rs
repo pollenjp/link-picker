@@ -8,8 +8,8 @@ pub const APP_KEY: &str = "LinkPicker";
 pub const PROG_ID: &str = "LinkPickerURL";
 /// 既定のアプリの画面などに出る名前。
 pub const DISPLAY_NAME: &str = "Link Picker";
-/// 説明。
-pub const DESCRIPTION: &str = "リンクを開くブラウザ・profile と仮想デスクトップを選ぶ";
+/// 説明。英語の 1 つに決める (言語によらず同じ値を書き、MSI の書く値とそろえる)。
+pub const DESCRIPTION: &str = "Asks which browser profile and virtual desktop to open each link in";
 /// StartMenuInternet の自分のキー (HKCU から)。
 pub const CLIENT_KEY: &str = r"Software\Clients\StartMenuInternet\LinkPicker";
 /// ProgID のキー (HKCU から)。
@@ -28,17 +28,15 @@ pub struct RegValue {
     pub data: String,
 }
 
-/// リンクを開くコマンド (`"<exe>" --single-argument %1`)。
+/// リンクを開くコマンド (`"<exe>" --single-argument %1`)。exe のパスをコマンドにできなければ、そのわけ。
 pub fn open_command(exe: &str) -> Result<String, String> {
-    let head = winquote::msvcrt::join(exe, [SINGLE_ARGUMENT])
-        .map_err(|e| format!("exe のパスをコマンドにできません: {e}"))?;
+    let head = winquote::msvcrt::join(exe, [SINGLE_ARGUMENT]).map_err(|e| e.to_string())?;
     Ok(format!("{head} %1"))
 }
 
 /// URL なしで起こすコマンド (`"<exe>"`)。StartMenuInternet の `shell\open\command` に置く。
 pub fn launch_command(exe: &str) -> Result<String, String> {
-    winquote::msvcrt::join(exe, std::iter::empty::<&str>())
-        .map_err(|e| format!("exe のパスをコマンドにできません: {e}"))
+    winquote::msvcrt::join(exe, std::iter::empty::<&str>()).map_err(|e| e.to_string())
 }
 
 /// 書く値の並び。

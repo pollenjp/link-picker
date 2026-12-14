@@ -12,8 +12,8 @@
   frame at KEY_TIME, with link-picker's window open and a profile picked, so that nothing is lost without the motion.
   Viewers that run no CSS animations show the same frame.
 - link-picker's window follows src/win/picker.rs (the layout of layout(): the URL, the two headings, the two lists,
-  the hint and the two buttons, the right list 34 % of the width), with its texts (PICKER_TEXT) and the row labels of
-  src/model.rs and src/desktop.rs. Its texts are in Japanese, as in the app; the English SVG adds a short gloss to the
+  the hint and the two buttons, the right list 34 % of the width), with its texts (PICKER_TEXT, from src/text/picker.rs)
+  and the row labels of src/model.rs and src/text/picker.rs. Its texts are in Japanese, as in the app; the English SVG adds a short gloss to the
   two headings. The chat app and the browser are drawings, not real apps; the browser has no logo.
 - Names are examples only (people, chat channels, profiles); the link is https://example.com/.
 
@@ -89,22 +89,27 @@ THIS_DESKTOP = "この desktop"
 DESKTOP_LABEL = "デスクトップ {}"  # a desktop without a name
 RIGHT_PERCENT = 34  # the right list's share of the width
 SOURCES = {
+    "src/text/picker.rs": [
+        f'title: "{PICKER_TEXT["title"]}"',
+        f'head_browser: "{PICKER_TEXT["head_browser"]}"',
+        f'head_desktop: "{PICKER_TEXT["head_desktop"]}"',
+        f'hint: "{PICKER_TEXT["hint"]}"',
+        f'ok: "{PICKER_TEXT["ok"]}"',
+        f'cancel: "{PICKER_TEXT["cancel"]}"',
+        f'pub const FOCUS_MARK: &str = "{FOCUS_MARK}";',
+        f'(Lang::Ja, Some(name)) => format!("{THIS_DESKTOP} ({{name}})")',
+        f'Lang::Ja => format!("{DESKTOP_LABEL.format("{n}")}")',
+    ],
     "src/win/picker.rs": [
-        PICKER_TEXT["title"],
-        f'HEAD_BROWSER: &str = "{PICKER_TEXT["head_browser"]}"',
-        f'HEAD_DESKTOP: &str = "{PICKER_TEXT["head_desktop"]}"',
-        f'HINT: &str = "{PICKER_TEXT["hint"]}"',
-        f'"{PICKER_TEXT["ok"]}"',
-        f'"{PICKER_TEXT["cancel"]}"',
-        f'format!("{FOCUS_MARK}{{HEAD_BROWSER}}")',
+        'format!("{FOCUS_MARK}{}", t.head_browser)',
         f"let right_w = (inner_w - gap) * {RIGHT_PERCENT} / 100;",
     ],
     "src/model.rs": [
         f'format!("{{}}{PROFILE_SEP}{{}}", browser.name, profile.name)',
         f'format!("{{}}{NUMBER_GAP}{{text}}", i + 1)',
-        f'"{{}}{NUMBER_GAP}{THIS_DESKTOP} ({{}})"',
+        f'"{{}}{NUMBER_GAP}{{}}",\n                desktops[i].number,\n                this_desktop(lang, Some(',
     ],
-    "src/desktop.rs": [f'format!("{DESKTOP_LABEL}", self.number)'],
+    "src/desktop.rs": ["_ => desktop_n(lang, self.number)"],
 }
 
 URL = "https://example.com/"

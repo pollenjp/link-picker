@@ -6,6 +6,9 @@
 
 use std::fmt;
 
+use crate::text::Lang;
+use crate::text::picker::desktop_n;
+
 /// GUID。値の並びは `windows::core::GUID::to_u128` と同じ (Data1 が上位)。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Guid(pub u128);
@@ -95,11 +98,11 @@ pub struct Desktop {
 }
 
 impl Desktop {
-    /// 見せる名前。付けた名前が無ければ「デスクトップ N」。
-    pub fn label(&self) -> String {
+    /// 見せる名前。付けた名前が無ければ「デスクトップ N」(英語は `Desktop N`)。
+    pub fn label(&self, lang: Lang) -> String {
         match self.name.as_deref().map(str::trim) {
             Some(name) if !name.is_empty() => name.to_string(),
-            _ => format!("デスクトップ {}", self.number),
+            _ => desktop_n(lang, self.number),
         }
     }
 }
@@ -162,19 +165,21 @@ mod tests {
             number: 2,
             name: Some("仕事".to_string()),
         };
-        assert_eq!(named.label(), "仕事");
+        assert_eq!(named.label(Lang::Ja), "仕事");
+        assert_eq!(named.label(Lang::En), "仕事");
         let unnamed = Desktop {
             id: Guid(1),
             number: 2,
             name: None,
         };
-        assert_eq!(unnamed.label(), "デスクトップ 2");
+        assert_eq!(unnamed.label(Lang::Ja), "デスクトップ 2");
+        assert_eq!(unnamed.label(Lang::En), "Desktop 2");
         let blank = Desktop {
             id: Guid(1),
             number: 2,
             name: Some("  ".to_string()),
         };
-        assert_eq!(blank.label(), "デスクトップ 2");
+        assert_eq!(blank.label(Lang::Ja), "デスクトップ 2");
     }
 
     #[test]

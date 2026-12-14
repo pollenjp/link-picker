@@ -50,6 +50,8 @@ use crate::model::{
     BrowserRow, DesktopRow, browser_rows, choice_for, desktop_row_for_digit, desktop_rows,
     initial_row, row_for_digit,
 };
+use crate::text::Lang;
+use crate::text::picker::{self as text, FOCUS_MARK};
 
 const ID_OK: i32 = 1;
 const ID_CANCEL: i32 = 2;
@@ -67,11 +69,6 @@ const SS_ENDELLIPSIS: u32 = 0x4000;
 const STYLE: WINDOW_STYLE =
     WINDOW_STYLE(WS_OVERLAPPED.0 | WS_CAPTION.0 | WS_SYSMENU.0 | WS_CLIPCHILDREN.0);
 const EX_STYLE: WINDOW_EX_STYLE = WINDOW_EX_STYLE(WS_EX_TOPMOST.0 | WS_EX_CONTROLPARENT.0);
-
-const HEAD_BROWSER: &str = "開くブラウザ";
-const HEAD_DESKTOP: &str = "開く desktop";
-
-const HINT: &str = "↑↓ 選ぶ　Tab・←→ 列を移る　数字 その番号の行を選ぶ　Enter 開く　Esc やめる";
 
 #[derive(Clone, Copy, Default)]
 struct Controls {
@@ -107,6 +104,7 @@ enum Outcome {
 }
 
 struct App {
+    lang: Lang,
     url: String,
     browsers: Vec<Browser>,
     rows: Vec<BrowserRow>,
@@ -356,10 +354,11 @@ fn create_window(app: &App) -> windows::core::Result<HWND> {
         // カーソルのある画面に作る (窓の DPI は作った所の画面で決まる)。
         let mut point = POINT::default();
         let _ = GetCursorPos(&mut point);
+        let t = text::texts(app.lang);
         let hwnd = CreateWindowExW(
             EX_STYLE,
             w!("LinkPickerWindow"),
-            w!("リンクを開く — link-picker"),
+            &HSTRING::from(t.title),
             STYLE,
             point.x,
             point.y,
@@ -390,7 +389,7 @@ fn create_window(app: &App) -> windows::core::Result<HWND> {
                 hwnd,
                 instance,
                 w!("STATIC"),
-                HEAD_BROWSER,
+                t.head_browser,
                 label_style,
                 none,
                 ID_HEAD_BROWSER,
@@ -399,7 +398,7 @@ fn create_window(app: &App) -> windows::core::Result<HWND> {
                 hwnd,
                 instance,
                 w!("STATIC"),
-                HEAD_DESKTOP,
+                t.head_desktop,
                 label_style,
                 none,
                 ID_HEAD_DESKTOP,
@@ -426,7 +425,7 @@ fn create_window(app: &App) -> windows::core::Result<HWND> {
                 hwnd,
                 instance,
                 w!("STATIC"),
-                HINT,
+                t.hint,
                 label_style,
                 none,
                 ID_HINT,
@@ -435,7 +434,7 @@ fn create_window(app: &App) -> windows::core::Result<HWND> {
                 hwnd,
                 instance,
                 w!("BUTTON"),
-                "開く",
+                t.ok,
                 WINDOW_STYLE(BS_DEFPUSHBUTTON as u32),
                 none,
                 ID_OK,
@@ -444,7 +443,7 @@ fn create_window(app: &App) -> windows::core::Result<HWND> {
                 hwnd,
                 instance,
                 w!("BUTTON"),
-                "やめる",
+                t.cancel,
                 WINDOW_STYLE(BS_PUSHBUTTON as u32),
                 none,
                 ID_CANCEL,
@@ -478,10 +477,17 @@ fn finish(app: &App, outcome: Outcome) {
 /// フォーカスのある列の見出しに印を付ける (↑↓ と数字がどちらの列に効くかを見せる)。
 fn mark_focused_column(app: &App, browser_column: bool) {
     let c = app.controls.get();
+    let t = text::texts(app.lang);
     let (browser, desktop) = if browser_column {
-        (format!("▶ {HEAD_BROWSER}"), HEAD_DESKTOP.to_string())
+        (
+            format!("{FOCUS_MARK}{}", t.head_browser),
+            t.head_desktop.to_string(),
+        )
     } else {
-        (HEAD_BROWSER.to_string(), format!("▶ {HEAD_DESKTOP}"))
+        (
+            t.head_browser.to_string(),
+            format!("{FOCUS_MARK}{}", t.head_desktop),
+        )
     };
     // SAFETY: 自分の子の窓の文を替えるだけ。
     unsafe {
@@ -670,6 +676,7 @@ fn open_selected(app: &App, vdm: Option<&Vdm>) -> Result<(), String> {
         desktop_row.desktop.map(|i| &app.desktops[i])
     };
     open::open(&Request {
+        lang: app.lang,
         picker: app.hwnd.get(),
         url: &app.url,
         browser,
@@ -684,15 +691,11 @@ fn open_selected(app: &App, vdm: Option<&Vdm>) -> Result<(), String> {
 }
 
 /// 選ぶ窓を出して開く。終了コードを返す。
-pub fn run(url: String) -> i32 {
+pub fn run(url: String, lang: Lang) -> i32 {
     let _com = Com::init();
     let browsers = inventory::browsers();
     if browsers.is_empty() {
-        console::message_box(
-            None,
-            "開けるブラウザが見つかりません (StartMenuInternet に載ったブラウザがありません)",
-            true,
-        );
+        console::message_box(None, text::no_browsers(lang), true);
         return 1;
     }
     let rows = browser_rows(&browsers);
@@ -701,8 +704,9 @@ pub fn run(url: String) -> i32 {
     let registry_current = reg::current_desktop();
     let vdm = Vdm::new();
     let app = App {
+        lang,
         url,
-        desktop_rows: RefCell::new(desktop_rows(&desktops, registry_current)),
+        desktop_rows: RefCell::new(desktop_rows(&desktops, registry_current, lang)),
         browsers,
         rows,
         initial_row: initial,
@@ -718,7 +722,7 @@ pub fn run(url: String) -> i32 {
     let hwnd = match create_window(&app) {
         Ok(hwnd) => hwnd,
         Err(e) => {
-            console::message_box(None, &format!("選ぶ窓を作れません: {e}"), true);
+            console::message_box(None, &text::window_failed(lang, &e.to_string()), true);
             return 1;
         }
     };
@@ -749,7 +753,7 @@ pub fn run(url: String) -> i32 {
         && Some(id) != registry_current
     {
         app.start.set(Some(id));
-        *app.desktop_rows.borrow_mut() = desktop_rows(&app.desktops, Some(id));
+        *app.desktop_rows.borrow_mut() = desktop_rows(&app.desktops, Some(id), app.lang);
         fill_desktops(&app);
     }
 

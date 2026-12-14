@@ -3,6 +3,8 @@
 use crate::browser::{Browser, same_path};
 use crate::desktop::{Desktop, Guid};
 use crate::state::Choice;
+use crate::text::Lang;
+use crate::text::picker::this_desktop;
 
 /// ブラウザの列の 1 行 (ブラウザと profile の組)。
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -89,20 +91,20 @@ pub struct DesktopRow {
 }
 
 /// desktop の列の行を作る。「この desktop」を先頭に、ほかを Task View の順に並べる。
-pub fn desktop_rows(desktops: &[Desktop], current: Option<Guid>) -> Vec<DesktopRow> {
+pub fn desktop_rows(desktops: &[Desktop], current: Option<Guid>, lang: Lang) -> Vec<DesktopRow> {
     let current_index = current.and_then(|id| desktops.iter().position(|d| d.id == id));
     let mut rows = vec![match current_index {
         Some(i) => DesktopRow {
             label: format!(
-                "{}  この desktop ({})",
+                "{}  {}",
                 desktops[i].number,
-                desktops[i].label()
+                this_desktop(lang, Some(&desktops[i].label(lang)))
             ),
             desktop: Some(i),
             is_current: true,
         },
         None => DesktopRow {
-            label: "この desktop".to_string(),
+            label: this_desktop(lang, None),
             desktop: None,
             is_current: true,
         },
@@ -113,7 +115,7 @@ pub fn desktop_rows(desktops: &[Desktop], current: Option<Guid>) -> Vec<DesktopR
             .enumerate()
             .filter(|(i, _)| Some(*i) != current_index)
             .map(|(i, d)| DesktopRow {
-                label: format!("{}  {}", d.number, d.label()),
+                label: format!("{}  {}", d.number, d.label(lang)),
                 desktop: Some(i),
                 is_current: false,
             }),
@@ -248,7 +250,7 @@ mod tests {
     #[test]
     fn desktop_rows_current_first() {
         let ds = desktops();
-        let rows = desktop_rows(&ds, Some(Guid(2)));
+        let rows = desktop_rows(&ds, Some(Guid(2)), Lang::Ja);
         let labels: Vec<&str> = rows.iter().map(|r| r.label.as_str()).collect();
         assert_eq!(
             labels,
@@ -264,9 +266,25 @@ mod tests {
     }
 
     #[test]
+    fn desktop_rows_current_first_en() {
+        let ds = desktops();
+        let rows = desktop_rows(&ds, Some(Guid(2)), Lang::En);
+        let labels: Vec<&str> = rows.iter().map(|r| r.label.as_str()).collect();
+        assert_eq!(
+            labels,
+            [
+                "2  This desktop (Desktop 2)",
+                "1  Desktop 1",
+                "3  Desktop 3"
+            ]
+        );
+        assert_eq!(desktop_rows(&[], None, Lang::En)[0].label, "This desktop");
+    }
+
+    #[test]
     fn desktop_digit_maps_to_number() {
         let ds = desktops();
-        let rows = desktop_rows(&ds, Some(Guid(2)));
+        let rows = desktop_rows(&ds, Some(Guid(2)), Lang::Ja);
         assert_eq!(desktop_row_for_digit(&rows, &ds, 1), Some(1));
         assert_eq!(desktop_row_for_digit(&rows, &ds, 2), Some(0));
         assert_eq!(desktop_row_for_digit(&rows, &ds, 3), Some(2));
@@ -275,7 +293,7 @@ mod tests {
 
     #[test]
     fn no_desktops_gives_single_row() {
-        let rows = desktop_rows(&[], None);
+        let rows = desktop_rows(&[], None, Lang::Ja);
         assert_eq!(rows.len(), 1);
         assert_eq!(rows[0].label, "この desktop");
         assert_eq!(rows[0].desktop, None);
@@ -285,7 +303,7 @@ mod tests {
     #[test]
     fn unknown_current_lists_all_desktops() {
         let ds = desktops();
-        let rows = desktop_rows(&ds, Some(Guid(99)));
+        let rows = desktop_rows(&ds, Some(Guid(99)), Lang::Ja);
         assert_eq!(rows.len(), 4);
         assert_eq!(rows[0].desktop, None);
         assert_eq!(rows[1].label, "1  デスクトップ 1");
