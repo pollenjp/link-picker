@@ -419,6 +419,26 @@ Link Picker の設定                                                   [_][x]
 
 ## 17. 実装者が決めたこと
 
+この表の「(builder check)」は、spec を読んだ subagent が挙げた点を、こちらで決めたもの。
+
 | 決めたこと | わけ |
 | --- | --- |
-| (実装の後で足す) | |
+| 既定のブラウザは `IApplicationAssociationRegistration::QueryCurrentDefault(scheme, AT_URLPROTOCOL, AL_EFFECTIVE)` で読み、`UserChoice` の `ProgId` は試験の口があるときだけ読む (builder check) | シェルが開くときに使う既定を返す。新しい Windows 11 では `UserChoice` が古いまま残ることがある |
+| ほかの exe を指す link-picker のショートカットは、`start-menu on` で作り直し、`off` で消す。`foreign` は `on` で断り、`off` では前から `off` と扱う (builder check) | 形で link-picker のものと分かるショートカットだけを触る |
+| 読めない settings.json (使用中などの I/O の誤り) は上書きせず、file の設定の `set` を失敗にする。置き換えるのは JSON の object でないファイルだけ (builder check) | 読めないだけのファイルを、既定で書き潰さない |
+| `browser-order` の `check` は、大文字小文字・前後の空白・重なりを問わずに比べる (builder check) | `set` が同じ形に寄せて書くので、`check` してから `set` で終わりがそろう |
+| 行の名前は大文字小文字を区別せずに比べ、同じ名前になる行は `list` と窓で 1 行にまとめる | Windows のフォルダ名とレジストリのキーは大文字小文字を区別しない |
+| settings.json は既定の値を書かない (`set remember-last on` は、そのフィールドを消すのと同じ) | 同じ設定が 1 つの形になり、`v` と知らないフィールドだけが残る |
+| file の設定の書き手は、mutex `Local\link-picker-settings` を 5 秒まで待ち、取れなければ持たずに書く | 止まった書き手が、ほかの書き手を止めない (op-reason と同じ) |
+| 字の表は `src/text/` の 4 つの file (`mod.rs` の言語と字の幅・`picker.rs`・`cli.rs`・`settings.rs`) に分けた | 選ぶ窓・コマンド・設定で、直す所を分ける |
+| 選ぶ窓の英語の字は §9 の表のとおり。コマンドの英語の字も表に足した | 英語の利用者が、英語の Windows で既定のまま読める |
+| コマンドの出力の出し先は、プロセスで 1 度だけ決める | 親のコンソールにつなぐのは 1 度しかできず、`--settings` の出力と誤りを続けて出すため |
+| 設定の窓は `WS_CLIPCHILDREN` を付けず、group box を最後に作って中の部品の下に置く | group box は枠と見出しだけを描く。Tab の順は作った順になる |
+| 行のチェックの付け外しは `LVN_ITEMCHANGED` の中で書かず、窓に `WM_APP + 1` を置いて、通知を返した後に書いて詰め直す | 通知の中で行を消して詰め直すと、ListView が自分の通知の途中で行を失う |
+| 窓の下の行には、最後にしたことの文 (コマンドの `set` と同じ文) を出す | 窓とコマンドが同じ層を通ることが、そのまま見える |
+| 窓は大きさを変えられず、折り返す文 (既定のブラウザの案内・結果の行) の高さに合わせて、左上を保って大きさを替える | 字の言語や結果の長さで、中身がはみ出さない |
+| 「登録を外す」は、登録が無いとき (`missing`) だけ押せなくする | ほかの exe の登録や欠けた登録も、窓から外せる |
+| `install` はスタートメニューのショートカットを置き、試験の口があるときは既定のアプリの設定を開かない。`uninstall` は link-picker のショートカットを消し、`foreign` は残す | MSI の既定 (スタートメニューに置く) とそろえ、試験の CI で設定の画面を開かない |
+| 試験の口 `LINK_PICKER_TEST_REGISTRY` は CI の外でも効く。Windows の試験の窓の試験だけは `CI` があるときに流す | 手元の interop で本物の登録に触れずに試せる。窓はログオンごとに 1 つなので、机の上で利用者の窓を閉じない |
+| README の英語の図には英語の選ぶ窓を描き、設定の窓の図 (`readme-2-settings`) を足した。図の字は `src/text/` から写し、`--check` が突き合わせる | 英語版と日本語版の README が、それぞれの言語の窓を見せる |
+| 手元の確かめは、cross build した exe を `WSLENV` で一時の `APPDATA`・`LOCALAPPDATA` と試験の口に向けて起こし、`--settings list --json` の置き場所が一時の所を指すのを確かめてから、file の設定・ショートカット・窓を試した。レジストリに書く試験は CI に任せた | 利用者が毎日使う PC の、本物の登録と既定のブラウザを変えない |

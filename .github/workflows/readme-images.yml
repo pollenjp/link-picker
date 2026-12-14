@@ -1,7 +1,7 @@
 name: readme-images
 
 # README の動く SVG (docs/images/) が、作る script (docs/images/make_readme_svgs.py) の出力と同じか、README の alt が SVG の
-# <desc> と同じか、絵に写した選ぶ窓の字がソースにまだあるかを確かめる。
+# <desc> と同じか、絵に写した選ぶ窓と設定の窓の字がソースにまだあるかを確かめる。
 on:
   push:
     branches: [main]
@@ -13,6 +13,7 @@ on:
       - "src/desktop.rs"
       - "src/text/**"
       - "src/win/picker.rs"
+      - "src/win/settings/window.rs"
       - ".github/workflows/readme-images.yml"
   pull_request:
     paths: *images
