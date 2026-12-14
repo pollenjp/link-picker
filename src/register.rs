@@ -1,5 +1,6 @@
 //! HKCU に書く登録 (自分をブラウザとして載せる) のキーと値。
 
+use crate::browser::{exe_from_command, same_path};
 use crate::cli::SINGLE_ARGUMENT;
 
 /// StartMenuInternet の下のキーの名前と、RegisteredApplications の値の名前。
@@ -26,6 +27,9 @@ pub struct RegValue {
     pub name: String,
     /// 値。
     pub data: String,
+    /// 働きにかかわる値か (リンクを開くコマンド・URL の結びつき・StartMenuInternet・RegisteredApplications)。
+    /// 見せる名前・説明・アイコンは false で、登録の比べ方 (`registration_state`) で違いに数えない。
+    pub essential: bool,
 }
 
 /// リンクを開くコマンド (`"<exe>" --single-argument %1`)。exe のパスをコマンドにできなければ、そのわけ。
@@ -39,7 +43,7 @@ pub fn launch_command(exe: &str) -> Result<String, String> {
     winquote::msvcrt::join(exe, std::iter::empty::<&str>()).map_err(|e| e.to_string())
 }
 
-/// 書く値の並び。
+/// 書く値の並び。exe のパスをコマンドにできなければ、そのわけ。
 pub fn registration(exe: &str) -> Result<Vec<RegValue>, String> {
     let open = open_command(exe)?;
     let launch = launch_command(exe)?;
@@ -49,17 +53,22 @@ pub fn registration(exe: &str) -> Result<Vec<RegValue>, String> {
         key: key.to_string(),
         name: name.to_string(),
         data: data.to_string(),
+        essential: false,
+    };
+    let essential = |key: &str, name: &str, data: &str| RegValue {
+        essential: true,
+        ..value(key, name, data)
     };
     Ok(vec![
         value(CLIENT_KEY, "", DISPLAY_NAME),
         value(&caps, "ApplicationName", DISPLAY_NAME),
         value(&caps, "ApplicationDescription", DESCRIPTION),
         value(&caps, "ApplicationIcon", &icon),
-        value(&format!(r"{caps}\URLAssociations"), "http", PROG_ID),
-        value(&format!(r"{caps}\URLAssociations"), "https", PROG_ID),
-        value(&format!(r"{caps}\StartMenu"), "StartMenuInternet", APP_KEY),
+        essential(&format!(r"{caps}\URLAssociations"), "http", PROG_ID),
+        essential(&format!(r"{caps}\URLAssociations"), "https", PROG_ID),
+        essential(&format!(r"{caps}\StartMenu"), "StartMenuInternet", APP_KEY),
         value(&format!(r"{CLIENT_KEY}\DefaultIcon"), "", &icon),
-        value(&format!(r"{CLIENT_KEY}\shell\open\command"), "", &launch),
+        essential(&format!(r"{CLIENT_KEY}\shell\open\command"), "", &launch),
         value(CLASS_KEY, "", "Link Picker URL"),
         value(CLASS_KEY, "URL Protocol", ""),
         value(&format!(r"{CLASS_KEY}\DefaultIcon"), "", &icon),
@@ -78,9 +87,56 @@ pub fn registration(exe: &str) -> Result<Vec<RegValue>, String> {
             "ApplicationIcon",
             &icon,
         ),
-        value(&format!(r"{CLASS_KEY}\shell\open\command"), "", &open),
-        value(REGISTERED_APPS_KEY, APP_KEY, &caps),
+        essential(&format!(r"{CLASS_KEY}\shell\open\command"), "", &open),
+        essential(REGISTERED_APPS_KEY, APP_KEY, &caps),
     ])
+}
+
+/// 登録のようす。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RegState {
+    /// 働きにかかわる値が、どれもこの exe を指す。
+    Ok,
+    /// 働きにかかわる値が、どれも無い。
+    Missing,
+    /// リンクを開くコマンドが、ほかの exe を指す (その exe)。
+    OtherExe(String),
+    /// 値の一部だけがある・違う。
+    Partial,
+}
+
+/// 2 つの値が同じか (前後の空白と大文字小文字を区別しない。キーのパスも ProgID も大文字小文字を区別しない)。
+fn same_value(a: &str, b: &str) -> bool {
+    a.trim().to_lowercase() == b.trim().to_lowercase()
+}
+
+/// 登録のようすを、`read(キー, 値の名前)` で読んだ値から決める。exe のパスをコマンドにできなければ、そのわけ。
+///
+/// 比べるのは働きにかかわる値 (`RegValue::essential`) だけ。見せる名前・説明・アイコンの違いは数えない。
+pub fn registration_state(
+    exe: &str,
+    read: impl Fn(&str, &str) -> Option<String>,
+) -> Result<RegState, String> {
+    let expected = registration(exe)?;
+    let essential: Vec<&RegValue> = expected.iter().filter(|v| v.essential).collect();
+    let found: Vec<Option<String>> = essential.iter().map(|v| read(&v.key, &v.name)).collect();
+    if found.iter().all(Option::is_none) {
+        return Ok(RegState::Missing);
+    }
+    if essential
+        .iter()
+        .zip(&found)
+        .all(|(v, f)| f.as_deref().is_some_and(|f| same_value(f, &v.data)))
+    {
+        return Ok(RegState::Ok);
+    }
+    let open_key = format!(r"{CLASS_KEY}\shell\open\command");
+    if let Some(other) = read(&open_key, "").and_then(|c| exe_from_command(&c))
+        && !same_path(&other, exe)
+    {
+        return Ok(RegState::OtherExe(other));
+    }
+    Ok(RegState::Partial)
 }
 
 /// 既定のアプリの設定画面で自分のページを開く URI。
@@ -90,6 +146,8 @@ pub fn settings_uri() -> String {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::HashMap;
+
     use super::*;
 
     const EXE: &str = r"C:\Users\a b\AppData\Local\Programs\link-picker\link-picker.exe";
@@ -140,6 +198,80 @@ mod tests {
             ),
             Some(r#""C:\Users\a b\AppData\Local\Programs\link-picker\link-picker.exe""#)
         );
+    }
+
+    fn table(values: &[RegValue]) -> HashMap<(String, String), String> {
+        values
+            .iter()
+            .map(|v| {
+                (
+                    (v.key.to_lowercase(), v.name.to_lowercase()),
+                    v.data.clone(),
+                )
+            })
+            .collect()
+    }
+
+    fn reader(t: &HashMap<(String, String), String>) -> impl Fn(&str, &str) -> Option<String> {
+        |key: &str, name: &str| t.get(&(key.to_lowercase(), name.to_lowercase())).cloned()
+    }
+
+    #[test]
+    fn registered_for_this_exe() {
+        let t = table(&registration(EXE).unwrap());
+        assert_eq!(registration_state(EXE, reader(&t)), Ok(RegState::Ok));
+        let upper = EXE.to_uppercase();
+        assert_eq!(
+            registration_state(&upper, reader(&t)),
+            Ok(RegState::Ok),
+            "the case of the path does not count"
+        );
+    }
+
+    #[test]
+    fn old_japanese_description_is_registered() {
+        let mut values = registration(EXE).unwrap();
+        for v in &mut values {
+            if v.name == "ApplicationDescription" {
+                v.data = "リンクを開くブラウザ・profile と仮想デスクトップを選ぶ".to_string();
+            }
+        }
+        values.retain(|v| !v.key.ends_with("DefaultIcon"));
+        let t = table(&values);
+        assert_eq!(registration_state(EXE, reader(&t)), Ok(RegState::Ok));
+    }
+
+    #[test]
+    fn registration_states() {
+        let empty = HashMap::new();
+        assert_eq!(
+            registration_state(EXE, reader(&empty)),
+            Ok(RegState::Missing)
+        );
+
+        let other = r"D:\other\link-picker.exe";
+        let t = table(&registration(other).unwrap());
+        assert_eq!(
+            registration_state(EXE, reader(&t)),
+            Ok(RegState::OtherExe(other.to_string()))
+        );
+
+        let mut values = registration(EXE).unwrap();
+        values.retain(|v| v.name != "https");
+        let t = table(&values);
+        assert_eq!(registration_state(EXE, reader(&t)), Ok(RegState::Partial));
+    }
+
+    #[test]
+    fn essential_values() {
+        let names: Vec<(String, String)> = registration(EXE)
+            .unwrap()
+            .into_iter()
+            .filter(|v| v.essential)
+            .map(|v| (v.key, v.name))
+            .collect();
+        assert_eq!(names.len(), 6);
+        assert!(names.contains(&(REGISTERED_APPS_KEY.to_string(), APP_KEY.to_string())));
     }
 
     #[test]
