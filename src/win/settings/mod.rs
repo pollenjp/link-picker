@@ -1,5 +1,7 @@
 //! `link-picker --settings …` (設計 `docs/superpowers/specs/2026-12-14-settings-design.md`)。芯の決めごとの
-//! [`System`] を Windows で作り ([`WinSystem`])、コマンドをその上で動かす。後ろが無ければ設定の窓を開く。
+//! [`System`] を Windows で作り ([`WinSystem`])、コマンドをその上で動かす。後ろが無ければ設定の窓 ([`window`]) を開く。
+
+pub mod window;
 
 use std::path::Path;
 use std::time::Duration;
@@ -39,8 +41,7 @@ pub fn run(args: &[String], lang: Lang) -> i32 {
         }
     };
     if cmd == Command::Window {
-        console::message_box(None, &text::usage(lang), false);
-        return 0;
+        return window::run(lang);
     }
     let _com = Com::init();
     let sys = WinSystem::new(lang);
@@ -69,6 +70,11 @@ impl WinSystem {
     /// 作る (誤りの文は `lang` で出す)。
     pub fn new(lang: Lang) -> WinSystem {
         WinSystem { lang }
+    }
+
+    /// 言語を替える (設定の窓で言語を変えたとき)。
+    pub fn set_lang(&mut self, lang: Lang) {
+        self.lang = lang;
     }
 
     fn shortcut_path(&self) -> Result<std::path::PathBuf, String> {

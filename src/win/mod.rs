@@ -58,10 +58,7 @@ pub fn main() -> i32 {
             console::emit(&version(), false);
             0
         }
-        Ok(Command::NoArgs) => {
-            console::message_box(None, &format!("{}\n\n{}", version(), usage(lang)), false);
-            0
-        }
+        Ok(Command::NoArgs) => settings::window::run(lang),
         Ok(Command::Settings(rest)) => settings::run(&rest, lang),
         Ok(Command::Pick(url)) => picker::run(url, lang, &prefs),
         Ok(Command::Install) => report(install::install(lang)),

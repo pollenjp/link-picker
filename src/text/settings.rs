@@ -337,3 +337,252 @@ pub fn info_lines(lang: Lang, info: &Info) -> Vec<String> {
     };
     vec![last, version, file]
 }
+
+/// 設定の窓の決まった字。
+#[derive(Debug, PartialEq, Eq)]
+pub struct WindowText {
+    /// 窓の題。
+    pub title: &'static str,
+    /// 登録の group の見出し。
+    pub group_registration: &'static str,
+    /// 既定のアプリの設定を開くボタン。
+    pub open_default_apps: &'static str,
+    /// 登録するボタン (登録が無いとき)。
+    pub register: &'static str,
+    /// 登録し直すボタン。
+    pub register_again: &'static str,
+    /// 登録を外すボタン。
+    pub unregister: &'static str,
+    /// 言語の group の見出し。
+    pub group_language: &'static str,
+    /// 言語の選び場所の札。
+    pub language_label: &'static str,
+    /// 前の選択の group の見出し。
+    pub group_last: &'static str,
+    /// `remember-last` のチェックボックス。
+    pub remember_last: &'static str,
+    /// 控えを消すボタン。
+    pub forget_last: &'static str,
+    /// ブラウザと profile の group の見出し。
+    pub group_rows: &'static str,
+    /// 行の注。
+    pub rows_note: &'static str,
+    /// 上へボタン。
+    pub up: &'static str,
+    /// 下へボタン。
+    pub down: &'static str,
+    /// 元の並びに戻すボタン。
+    pub reset_order: &'static str,
+    /// スタートメニューと置き場所の group の見出し。
+    pub group_start: &'static str,
+    /// `start-menu` のチェックボックス。
+    pub start_menu: &'static str,
+    /// フォルダを開くボタン。
+    pub open_folder: &'static str,
+    /// 閉じるボタン。
+    pub close: &'static str,
+}
+
+/// 英語の設定の窓。
+pub const WINDOW_EN: WindowText = WindowText {
+    title: "Link Picker settings",
+    group_registration: "Registration",
+    open_default_apps: "Open default apps settings",
+    register: "Register",
+    register_again: "Register again",
+    unregister: "Unregister",
+    group_language: "Language",
+    language_label: "Language of the windows and commands",
+    group_last: "Last choice",
+    remember_last: "Select the browser and profile I opened last",
+    forget_last: "Forget",
+    group_rows: "Browsers and profiles",
+    rows_note: "Unchecked rows do not show in the window that picks a browser.",
+    up: "Up",
+    down: "Down",
+    reset_order: "Reset order",
+    group_start: "Start menu and location",
+    start_menu: "Link Picker (this settings window) in the Start menu",
+    open_folder: "Open folder",
+    close: "Close",
+};
+
+/// 日本語の設定の窓。
+pub const WINDOW_JA: WindowText = WindowText {
+    title: "Link Picker の設定",
+    group_registration: "登録",
+    open_default_apps: "既定のアプリの設定を開く",
+    register: "登録する",
+    register_again: "登録し直す",
+    unregister: "登録を外す",
+    group_language: "言語",
+    language_label: "窓とコマンドの言葉",
+    group_last: "前の選択",
+    remember_last: "前に開いたブラウザと profile を選んでおく",
+    forget_last: "控えを消す",
+    group_rows: "ブラウザと profile",
+    rows_note: "チェックを外した行は、選ぶ窓に出しません。",
+    up: "上へ",
+    down: "下へ",
+    reset_order: "元の並びに戻す",
+    group_start: "スタートメニューと置き場所",
+    start_menu: "スタートメニューに Link Picker (この設定の窓) を置く",
+    open_folder: "フォルダを開く",
+    close: "閉じる",
+};
+
+/// 設定の窓の字。
+pub fn window(lang: Lang) -> &'static WindowText {
+    match lang {
+        Lang::En => &WINDOW_EN,
+        Lang::Ja => &WINDOW_JA,
+    }
+}
+
+/// 言語の選び場所の項目 (`en`・`ja`・`default` の順)。`default` には Windows の表示言語を添える。
+pub fn language_items(lang: Lang, ui: Lang) -> [String; 3] {
+    let ui_name = match ui {
+        Lang::En => "English",
+        Lang::Ja => "日本語",
+    };
+    let default = match lang {
+        Lang::En => format!("Same as Windows ({ui_name})"),
+        Lang::Ja => format!("Windows の表示言語に合わせる ({ui_name})"),
+    };
+    ["English".to_string(), "日本語".to_string(), default]
+}
+
+/// 登録の行 (`registered` のようす)。
+pub fn registration_line(lang: Lang, item: &Item) -> String {
+    let ja = lang == Lang::Ja;
+    let body = match &item.state {
+        State::Ok => {
+            if ja {
+                "この exe で登録してあります".to_string()
+            } else {
+                "registered with this exe".to_string()
+            }
+        }
+        State::OtherExe(exe) => {
+            if ja {
+                format!("ほかの exe で登録してあります ({exe})")
+            } else {
+                format!("registered with another exe ({exe})")
+            }
+        }
+        State::Missing => {
+            if ja {
+                "登録していません".to_string()
+            } else {
+                "not registered".to_string()
+            }
+        }
+        _ => state(lang, item),
+    };
+    if ja {
+        format!("ブラウザとして: {body}")
+    } else {
+        format!("As a browser: {body}")
+    }
+}
+
+/// 既定のブラウザの行 (`default-browser` のようすと、Link Picker でないときの案内)。
+pub fn default_line(lang: Lang, item: &Item) -> String {
+    let ja = lang == Lang::Ja;
+    match (&item.state, ja) {
+        (State::Ok, false) => "Default browser: Link Picker (http, https)".to_string(),
+        (State::Ok, true) => "既定のブラウザ: Link Picker (http・https)".to_string(),
+        (State::NotDefault { .. }, false) => {
+            "Default browser: not Link Picker. To make it the default, open the default apps settings and choose Link Picker for HTTP and HTTPS.".to_string()
+        }
+        (State::NotDefault { .. }, true) => {
+            "既定のブラウザ: Link Picker ではありません。既定にするには、既定のアプリの設定を開き、http と https に Link Picker を選びます。".to_string()
+        }
+        (_, false) => format!("Default browser: {}", state(lang, item)),
+        (_, true) => format!("既定のブラウザ: {}", state(lang, item)),
+    }
+}
+
+/// 控えの行。
+pub fn saved_line(lang: Lang, last: Option<&str>) -> String {
+    match (last, lang) {
+        (Some(l), Lang::En) => format!("Saved: {l}"),
+        (Some(l), Lang::Ja) => format!("控え: {l}"),
+        (None, Lang::En) => "Saved: none".to_string(),
+        (None, Lang::Ja) => "控え: なし".to_string(),
+    }
+}
+
+/// link-picker のものでないショートカットがあるときの、`start-menu` のチェックボックスの字。
+pub fn start_menu_foreign(lang: Lang, target: &str) -> String {
+    match lang {
+        Lang::En => format!("A shortcut of that name that is not Link Picker's is there: {target}"),
+        Lang::Ja => {
+            format!("同じ名前の、link-picker のものでないショートカットがあります: {target}")
+        }
+    }
+}
+
+/// 版と exe の行。
+pub fn version_line(lang: Lang, version: &str, exe: &str) -> String {
+    match lang {
+        Lang::En => format!("Version {version} · {exe}"),
+        Lang::Ja => format!("版 {version} · {exe}"),
+    }
+}
+
+/// 設定の窓を開けないとき。
+pub fn window_failed(lang: Lang, error: &str) -> String {
+    match lang {
+        Lang::En => format!("Cannot open the settings window: {error}"),
+        Lang::Ja => format!("設定の窓を開けません: {error}"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::settings::catalog::Name;
+
+    fn item(name: Name, state: State) -> Item {
+        Item {
+            name,
+            value: Some("off".into()),
+            default: None,
+            state,
+            where_: String::new(),
+            label: None,
+            present: None,
+        }
+    }
+
+    #[test]
+    fn window_lines() {
+        let reg = item(
+            Name::Registered,
+            State::OtherExe(r"D:\x\link-picker.exe".into()),
+        );
+        assert_eq!(
+            registration_line(Lang::En, &reg),
+            r"As a browser: registered with another exe (D:\x\link-picker.exe)"
+        );
+        assert_eq!(
+            registration_line(Lang::Ja, &item(Name::Registered, State::Missing)),
+            "ブラウザとして: 登録していません"
+        );
+        let not_default = item(
+            Name::DefaultBrowser,
+            State::NotDefault {
+                http: None,
+                https: None,
+            },
+        );
+        assert!(default_line(Lang::En, &not_default).contains("choose Link Picker"));
+        assert_eq!(
+            language_items(Lang::Ja, Lang::En)[2],
+            "Windows の表示言語に合わせる (English)"
+        );
+        assert_eq!(saved_line(Lang::Ja, None), "控え: なし");
+        assert_eq!(window(Lang::Ja).title, "Link Picker の設定");
+    }
+}

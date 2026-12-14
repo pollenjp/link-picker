@@ -28,3 +28,20 @@ pub fn with_lock<T>(name: &str, wait: Duration, f: impl FnOnce() -> T) -> T {
     }
     out
 }
+
+/// 名前付きの mutex を、プロセスが終わるまで持つ (ログオンごとに 1 つの窓)。持てたら true、ほかのプロセスが
+/// 持っていれば false。mutex を作れないときは true (窓を開くのを止めない)。
+pub fn hold_for_process(name: &str) -> bool {
+    // SAFETY: 名前は呼んでいる間だけ生きていればよい。持てたときは handle を閉じずにおく (プロセスが終わると放す)。
+    unsafe {
+        let Ok(h) = CreateMutexW(None, false, &HSTRING::from(name)) else {
+            return true;
+        };
+        let r = WaitForSingleObject(h, 0);
+        if r == WAIT_OBJECT_0 || r == WAIT_ABANDONED {
+            return true;
+        }
+        let _ = CloseHandle(h);
+        false
+    }
+}
