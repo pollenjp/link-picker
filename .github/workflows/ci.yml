@@ -56,8 +56,8 @@ jobs:
 
   linux:
     name: linux (nix devShell)
-    # repo の変数 RUNS_ON_LINUX (JSON の runs-on の値) があれば self-hosted runner、無ければ ubuntu-latest
-    runs-on: ${{ fromJSON(vars.RUNS_ON_LINUX || '"ubuntu-latest"') }}
+    # public な repo なので GitHub の runner だけで流す (self-hosted runner は、fork からの PR にそのマシンでコードを動かさせる)
+    runs-on: ubuntu-latest
     timeout-minutes: 30
     defaults:
       run:
@@ -68,9 +68,7 @@ jobs:
         with:
           persist-credentials: false
 
-      # Nix を入れるのは GitHub の runner だけ (self-hosted runner の VM には nix がある)
       - uses: DeterminateSystems/nix-installer-action@ef8a148080ab6020fd15196c2084a2eea5ff2d25 # v22
-        if: runner.environment == 'github-hosted'
 
       # nix/flake.lock の pin が公開から 7 日以上か (素の nix flake update で先端に飛んだら止める)
       - name: flake.lock の猶予

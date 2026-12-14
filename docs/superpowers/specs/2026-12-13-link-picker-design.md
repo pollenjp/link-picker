@@ -241,7 +241,7 @@
 - **CI (GitHub Actions)**
   - `windows-latest` で fmt・clippy・test・MSVC の release build をし、exe を artifact に上げる
   - Linux の job で flake の lock の猶予を `flake-lock-age check` で見張り、devShell で `cargo test` と GNU の cross build を通す
-  - Linux の job の runs-on は、`RUNS_ON_LINUX` の変数で self-hosted に切り替えられる形にする
+  - どの job も GitHub の runner で流す (public な repo なので、fork からの PR のコードを動かす self-hosted runner は使わない)
 - 依存の crate は公開から 7 日を過ぎた版だけを Cargo.lock に置く
 
 ## 確かめ
