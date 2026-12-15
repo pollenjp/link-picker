@@ -17,6 +17,10 @@ pub const CLIENT_KEY: &str = r"Software\Clients\StartMenuInternet\LinkPicker";
 pub const CLASS_KEY: &str = r"Software\Classes\LinkPickerURL";
 /// RegisteredApplications のキー (HKCU から)。
 pub const REGISTERED_APPS_KEY: &str = r"Software\RegisteredApplications";
+/// MSI が印の値を書くキー (HKCU から)。MSI を外すと消える。
+pub const MSI_KEY: &str = r"Software\pollenjp\link-picker";
+/// MSI の置き場所 (`[INSTALLFOLDER]`。末尾に `\`) の値の名前。この値があれば、MSI で入れている。
+pub const MSI_INSTALL_DIR: &str = "InstallDir";
 
 /// 書く値 1 つ。`name` が空なら既定の値。値はどれも REG_SZ。
 #[derive(Debug, Clone, PartialEq, Eq)]

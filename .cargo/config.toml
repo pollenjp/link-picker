@@ -1,0 +1,4 @@
+# MSVC の exe に C runtime を静的につなぐ: Visual C++ の再頒布パッケージ (vcruntime140.dll) の無い Windows でも、Release の
+# exe が起きる。ci.yml と release.yml が、release の exe の import に vcruntime・msvcp・api-ms-win-crt が無いかを確かめる。
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]

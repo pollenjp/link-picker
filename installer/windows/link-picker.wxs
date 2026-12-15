@@ -1,0 +1,227 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  link-picker のユーザーごとの MSI (WiX Toolset v3)。設計: docs/superpowers/specs/2026-12-15-installer-design.md
+
+  .github/scripts/windows-msi.ps1 が、zip を開いたフォルダから作る:
+    candle.exe -arch x64 -dProductVersion=<X.Y.Z> -dStageDir=<フォルダ> -dLicenseRtf=<rtf> link-picker.wxs
+    light.exe -ext WixUIExtension -sice:ICE61 -sice:ICE91 -sw1103 -out link-picker-windows-x64.msi link-picker.wixobj
+
+  MSI に入る字 (属性の値) は ASCII だけで書く (MSI の code page は 1252)。属性の値の > は &gt; と書く。
+  tests/installer.rs が、この file の形と値を、アプリ (src/register.rs・src/shortcut.rs) と突き合わせる。
+-->
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
+  <!-- UpgradeCode は版を変えても変えない (変えると前の版を上げられない)。ProductCode は build ごとに作る -->
+  <Product Id="*"
+           Name="Link Picker"
+           Language="1033"
+           Version="$(var.ProductVersion)"
+           Manufacturer="pollenjp"
+           UpgradeCode="DFF64A84-6A35-4FC2-9346-A654E5EF2BAC">
+    <!-- ALLUSERS を置かないので、ユーザーごとに入り、管理者の権限を求めない -->
+    <Package InstallerVersion="500"
+             Compressed="yes"
+             InstallScope="perUser"
+             Description="Link Picker installer"
+             Comments="Asks which browser profile and virtual desktop to open each link in" />
+
+    <!--
+      前の版を外してから新しい版を入れる (部品の中身を版ごとに変えても、前の版の跡が残らない)。同じ版の別の build
+      (rc の tag と本番の tag、PR の CI の MSI) も上げる。このため light の ICE61 を外す。
+    -->
+    <MajorUpgrade AllowSameVersionUpgrades="yes"
+                  Schedule="afterInstallInitialize"
+                  DowngradeErrorMessage="A newer version of [ProductName] is already installed." />
+
+    <MediaTemplate EmbedCab="yes" CompressionLevel="high" />
+
+    <!-- Level 1 の部品は既定で入り、Level 1000 の部品は選んだときだけ入る -->
+    <Property Id="INSTALLLEVEL" Value="100" />
+    <Property Id="ARPURLINFOABOUT" Value="https://github.com/pollenjp/link-picker" />
+    <Property Id="ARPHELPLINK" Value="https://github.com/pollenjp/link-picker#readme" />
+
+    <!-- 初めて入れたときの最後の画面の案内 (設計 §6)。既定のアプリの設定は、設定の窓のボタンが開く -->
+    <Property Id="WIXUI_EXITDIALOGOPTIONALTEXT"
+              Value="Next, make Link Picker your default browser: in Settings &gt; Apps &gt; Default apps, choose Link Picker for HTTP and HTTPS. Link Picker's settings window (Link Picker in the Start menu) opens that page for you." />
+
+    <!--
+      置き場所を印の値 InstallDir に覚え、変える・直す・上げる・外すときに戻す (WiX の Remember Property の形)。コマンドで
+      渡した INSTALLFOLDER は、覚えた所より先に効く。custom action は property を置くものだけで、コードは動かさない。
+    -->
+    <Property Id="REMEMBERED_INSTALLFOLDER">
+      <RegistrySearch Id="RememberedInstallFolderSearch"
+                      Root="HKCU"
+                      Key="Software\pollenjp\link-picker"
+                      Name="InstallDir"
+                      Type="raw"
+                      Win64="yes" />
+    </Property>
+    <CustomAction Id="SaveCmdLineInstallFolder"
+                  Property="CMDLINE_INSTALLFOLDER"
+                  Value="[INSTALLFOLDER]"
+                  Execute="firstSequence" />
+    <CustomAction Id="RestoreRememberedInstallFolder"
+                  Property="INSTALLFOLDER"
+                  Value="[REMEMBERED_INSTALLFOLDER]"
+                  Execute="firstSequence" />
+    <CustomAction Id="RestoreCmdLineInstallFolder"
+                  Property="INSTALLFOLDER"
+                  Value="[CMDLINE_INSTALLFOLDER]"
+                  Execute="firstSequence" />
+    <InstallUISequence>
+      <Custom Action="SaveCmdLineInstallFolder" Before="AppSearch">INSTALLFOLDER</Custom>
+      <Custom Action="RestoreRememberedInstallFolder" After="AppSearch">REMEMBERED_INSTALLFOLDER AND NOT CMDLINE_INSTALLFOLDER</Custom>
+      <Custom Action="RestoreCmdLineInstallFolder" After="RestoreRememberedInstallFolder">CMDLINE_INSTALLFOLDER</Custom>
+    </InstallUISequence>
+    <InstallExecuteSequence>
+      <Custom Action="SaveCmdLineInstallFolder" Before="AppSearch">INSTALLFOLDER</Custom>
+      <Custom Action="RestoreRememberedInstallFolder" After="AppSearch">REMEMBERED_INSTALLFOLDER AND NOT CMDLINE_INSTALLFOLDER</Custom>
+      <Custom Action="RestoreCmdLineInstallFolder" After="RestoreRememberedInstallFolder">CMDLINE_INSTALLFOLDER</Custom>
+    </InstallExecuteSequence>
+
+    <Directory Id="TARGETDIR" Name="SourceDir">
+      <Directory Id="LocalAppDataFolder">
+        <Directory Id="ProgramsFolder" Name="Programs">
+          <Directory Id="INSTALLFOLDER" Name="link-picker" />
+        </Directory>
+      </Directory>
+      <Directory Id="ProgramMenuFolder" />
+      <Directory Id="DesktopFolder" />
+    </Directory>
+
+    <!-- 部品の ID は変えない (設定を配る script が ADDLOCAL と REMOVE で名指しする) -->
+    <Feature Id="Core"
+             Title="Link Picker"
+             Description="link-picker.exe, its READMEs and its license. It cannot be left out."
+             Level="1"
+             Absent="disallow"
+             AllowAdvertise="no"
+             ConfigurableDirectory="INSTALLFOLDER"
+             Display="expand">
+      <ComponentRef Id="CoreComp" />
+
+      <Feature Id="Registration"
+               Title="Register as a browser"
+               Description="Registers Link Picker for your user, so that you can make it your default browser in Settings &gt; Apps &gt; Default apps."
+               Level="1"
+               AllowAdvertise="no">
+        <ComponentRef Id="RegistrationComp" />
+      </Feature>
+
+      <Feature Id="StartMenuShortcut"
+               Title="Start menu shortcut"
+               Description="Adds Link Picker to the Start menu. It opens the settings window."
+               Level="1"
+               AllowAdvertise="no">
+        <ComponentRef Id="StartMenuShortcutComp" />
+      </Feature>
+
+      <Feature Id="DesktopShortcut"
+               Title="Desktop shortcut"
+               Description="Adds Link Picker to the desktop. It opens the settings window."
+               Level="1000"
+               AllowAdvertise="no">
+        <ComponentRef Id="DesktopShortcutComp" />
+      </Feature>
+
+      <Feature Id="UserPath"
+               Title="Add to PATH"
+               Description="Adds the install folder to your user PATH, so that new terminals can run link-picker (such as link-picker --settings list)."
+               Level="1000"
+               AllowAdvertise="no">
+        <ComponentRef Id="UserPathComp" />
+      </Feature>
+    </Feature>
+
+    <UIRef Id="WixUI_FeatureTree" />
+    <WixVariable Id="WixUILicenseRtf" Value="$(var.LicenseRtf)" />
+  </Product>
+
+  <!--
+    部品ごとに、HKCU\Software\pollenjp\link-picker の値を 1 つ KeyPath にする (ユーザーのフォルダに入れる部品の決まり:
+    ICE38・ICE43・ICE57)。アプリは InstallDir で、MSI で入れたかを知る (install と uninstall が断る)。
+  -->
+  <Fragment>
+    <DirectoryRef Id="INSTALLFOLDER">
+      <!--
+        zip と同じ 4 つのファイル (windows-msi.ps1 が、zip の中身と同じかを build のときに確かめる)。exe は版の resource を
+        持たないので、File の表に版を書く (DefaultVersion。ICE60 のため言語も)。前からある版の無い exe (link-picker install
+        の写し) は、更新日時が作成日時より後だと、利用者の直したファイルとみなされて上書きされないが、版のあるファイルは
+        版の無いファイルにいつも勝つ。
+      -->
+      <Component Id="CoreComp" Guid="D3A423C0-71E7-4D34-84D5-AAFF851B77F3">
+        <File Id="LinkPickerExe" Source="$(var.StageDir)\link-picker.exe" KeyPath="no" DefaultVersion="$(var.ProductVersion).0" DefaultLanguage="1033" />
+        <File Id="ReadmeMd" Source="$(var.StageDir)\README.md" KeyPath="no" />
+        <File Id="ReadmeJaMd" Source="$(var.StageDir)\README.ja.md" KeyPath="no" />
+        <File Id="LicenseFile" Source="$(var.StageDir)\LICENSE" KeyPath="no" />
+        <RemoveFolder Id="RemoveInstallFolder" Directory="INSTALLFOLDER" On="uninstall" />
+        <RemoveFolder Id="RemoveProgramsFolder" Directory="ProgramsFolder" On="uninstall" />
+        <!-- 印のキーは、MSI を外すときに木ごと消す -->
+        <RemoveRegistryKey Root="HKCU" Key="Software\pollenjp\link-picker" Action="removeOnUninstall" />
+        <RegistryValue Root="HKCU" Key="Software\pollenjp\link-picker" Name="InstallDir" Type="string" Value="[INSTALLFOLDER]" KeyPath="yes" />
+      </Component>
+
+      <!--
+        登録: src/register.rs の registration に、exe として [INSTALLFOLDER]link-picker.exe を渡したときの値 (install が書く
+        値と同じ)。部品を外す・MSI を外すときは、2 つのキーを木ごと消し、RegisteredApplications の値を消す (uninstall と同じ)。
+      -->
+      <Component Id="RegistrationComp" Guid="FB6A87A3-70B8-4FE3-A004-9C63B9178695">
+        <RegistryValue Root="HKCU" Key="Software\Clients\StartMenuInternet\LinkPicker" Type="string" Value="Link Picker" />
+        <RegistryValue Root="HKCU" Key="Software\Clients\StartMenuInternet\LinkPicker\Capabilities" Name="ApplicationName" Type="string" Value="Link Picker" />
+        <RegistryValue Root="HKCU" Key="Software\Clients\StartMenuInternet\LinkPicker\Capabilities" Name="ApplicationDescription" Type="string" Value="Asks which browser profile and virtual desktop to open each link in" />
+        <RegistryValue Root="HKCU" Key="Software\Clients\StartMenuInternet\LinkPicker\Capabilities" Name="ApplicationIcon" Type="string" Value="[INSTALLFOLDER]link-picker.exe,0" />
+        <RegistryValue Root="HKCU" Key="Software\Clients\StartMenuInternet\LinkPicker\Capabilities\URLAssociations" Name="http" Type="string" Value="LinkPickerURL" />
+        <RegistryValue Root="HKCU" Key="Software\Clients\StartMenuInternet\LinkPicker\Capabilities\URLAssociations" Name="https" Type="string" Value="LinkPickerURL" />
+        <RegistryValue Root="HKCU" Key="Software\Clients\StartMenuInternet\LinkPicker\Capabilities\StartMenu" Name="StartMenuInternet" Type="string" Value="LinkPicker" />
+        <RegistryValue Root="HKCU" Key="Software\Clients\StartMenuInternet\LinkPicker\DefaultIcon" Type="string" Value="[INSTALLFOLDER]link-picker.exe,0" />
+        <RegistryValue Root="HKCU" Key="Software\Clients\StartMenuInternet\LinkPicker\shell\open\command" Type="string" Value="&quot;[INSTALLFOLDER]link-picker.exe&quot;" />
+        <RegistryValue Root="HKCU" Key="Software\Classes\LinkPickerURL" Type="string" Value="Link Picker URL" />
+        <RegistryValue Root="HKCU" Key="Software\Classes\LinkPickerURL" Name="URL Protocol" Type="string" Value="" />
+        <RegistryValue Root="HKCU" Key="Software\Classes\LinkPickerURL\DefaultIcon" Type="string" Value="[INSTALLFOLDER]link-picker.exe,0" />
+        <RegistryValue Root="HKCU" Key="Software\Classes\LinkPickerURL\Application" Name="ApplicationName" Type="string" Value="Link Picker" />
+        <RegistryValue Root="HKCU" Key="Software\Classes\LinkPickerURL\Application" Name="ApplicationDescription" Type="string" Value="Asks which browser profile and virtual desktop to open each link in" />
+        <RegistryValue Root="HKCU" Key="Software\Classes\LinkPickerURL\Application" Name="ApplicationIcon" Type="string" Value="[INSTALLFOLDER]link-picker.exe,0" />
+        <RegistryValue Root="HKCU" Key="Software\Classes\LinkPickerURL\shell\open\command" Type="string" Value="&quot;[INSTALLFOLDER]link-picker.exe&quot; --single-argument %1" />
+        <RegistryValue Root="HKCU" Key="Software\RegisteredApplications" Name="LinkPicker" Type="string" Value="Software\Clients\StartMenuInternet\LinkPicker\Capabilities" />
+        <RemoveRegistryKey Root="HKCU" Key="Software\Clients\StartMenuInternet\LinkPicker" Action="removeOnUninstall" />
+        <RemoveRegistryKey Root="HKCU" Key="Software\Classes\LinkPickerURL" Action="removeOnUninstall" />
+        <RegistryValue Root="HKCU" Key="Software\pollenjp\link-picker" Name="Registration" Type="integer" Value="1" KeyPath="yes" />
+      </Component>
+
+      <!-- ユーザーの PATH (HKCU\Environment) の末尾に置き場所を足し、外すときに消す -->
+      <Component Id="UserPathComp" Guid="A7D219CF-3574-485C-94A3-1A6EE260C4AF">
+        <Environment Id="UserPathEntry" Name="PATH" Value="[INSTALLFOLDER]" Part="last" Action="set" System="no" Permanent="no" />
+        <RegistryValue Root="HKCU" Key="Software\pollenjp\link-picker" Name="UserPath" Type="integer" Value="1" KeyPath="yes" />
+      </Component>
+    </DirectoryRef>
+
+    <!--
+      ショートカット: 設定の設計 §15 と src/shortcut.rs の形 (install と、設定の start-menu を on にしたときに置くものと同じ)。
+      表示はふつう (GUI の exe を最小化で起こすと、設定の窓が最小化で開く)。advertise しない。
+    -->
+    <DirectoryRef Id="ProgramMenuFolder">
+      <Component Id="StartMenuShortcutComp" Guid="9E68AB93-686A-4B16-A2E4-A1B8D1371C09">
+        <Shortcut Id="StartMenuShortcut"
+                  Name="Link Picker"
+                  Description="Link Picker settings"
+                  Target="[INSTALLFOLDER]link-picker.exe"
+                  Arguments="--settings"
+                  WorkingDirectory="INSTALLFOLDER"
+                  Advertise="no" />
+        <RegistryValue Root="HKCU" Key="Software\pollenjp\link-picker" Name="StartMenuShortcut" Type="integer" Value="1" KeyPath="yes" />
+      </Component>
+    </DirectoryRef>
+
+    <DirectoryRef Id="DesktopFolder">
+      <Component Id="DesktopShortcutComp" Guid="E656D690-53A9-41B3-ADF9-B73DABDC2D31">
+        <Shortcut Id="DesktopShortcut"
+                  Name="Link Picker"
+                  Description="Link Picker settings"
+                  Target="[INSTALLFOLDER]link-picker.exe"
+                  Arguments="--settings"
+                  WorkingDirectory="INSTALLFOLDER"
+                  Advertise="no" />
+        <RegistryValue Root="HKCU" Key="Software\pollenjp\link-picker" Name="DesktopShortcut" Type="integer" Value="1" KeyPath="yes" />
+      </Component>
+    </DirectoryRef>
+  </Fragment>
+</Wix>

@@ -359,6 +359,37 @@ fn install_then_uninstall() {
 }
 
 #[test]
+fn msi_install_is_left_to_the_msi() {
+    // MSI の印 (試験の口の下の Software\pollenjp\link-picker の InstallDir) があれば、install も uninstall も断る
+    let s = Sandbox::new("msi");
+    let msi_dir = s.dir.join(r"msi folder\link-picker");
+    CURRENT_USER
+        .create(format!(r"{}\Software\pollenjp\link-picker", s.registry))
+        .unwrap()
+        .set_string("InstallDir", format!(r"{}\", msi_dir.display()))
+        .unwrap();
+    let installed = s
+        .localappdata()
+        .join(r"Programs\link-picker\link-picker.exe");
+
+    let (code, out) = s.run(&["install"]);
+    assert_eq!(code, 1, "{out}");
+    assert!(out.contains("MSI"), "{out}");
+    assert!(out.contains(&msi_dir.display().to_string()), "{out}");
+    assert!(!installed.exists(), "{out}");
+    assert!(!s.shortcut_path().exists(), "{out}");
+    assert_eq!(
+        s.reg_value(&format!(r"{CLASS_KEY}\shell\open\command"), ""),
+        None
+    );
+
+    let (code, out) = s.run(&["uninstall"]);
+    assert_eq!(code, 1, "{out}");
+    assert!(out.contains("MSI"), "{out}");
+    assert!(s.settings_path().exists(), "{out}");
+}
+
+#[test]
 fn renamed_exe_manages_its_shortcut() {
     let s = Sandbox::new("renamed");
     let renamed = s.dir.join("link-picker (1).exe");

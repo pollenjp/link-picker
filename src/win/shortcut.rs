@@ -1,5 +1,6 @@
 //! スタートメニューのショートカット (`%APPDATA%\Microsoft\Windows\Start Menu\Programs\Link Picker.lnk`)。
-//! exe を `--settings` で起こし、設定の窓を開く (設計 §15)。COM を初期化した thread で呼ぶ。
+//! exe を `--settings` で起こし、設定の窓を開く (設計 §15。名前・引数・説明は芯の `crate::shortcut`)。COM を初期化した
+//! thread で呼ぶ。
 
 use std::path::{Path, PathBuf};
 
@@ -13,13 +14,7 @@ use windows::core::{HSTRING, Interface};
 use super::inventory::{EnvDirError, env_dir, long_path};
 use crate::browser::same_path;
 use crate::settings::engine::ShortcutState;
-
-/// ショートカットの名前。
-pub const NAME: &str = "Link Picker.lnk";
-/// 起こす引数 (設定の窓)。
-pub const ARGS: &str = "--settings";
-/// 説明。英語の 1 つに決める (MSI の置くショートカットとそろえる)。
-pub const DESCRIPTION: &str = "Link Picker settings";
+use crate::shortcut::{ARGS, DESCRIPTION, NAME};
 
 /// ショートカットの置き場所。
 pub fn path() -> Result<PathBuf, EnvDirError> {
