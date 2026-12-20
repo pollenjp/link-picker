@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="880" height="565" viewBox="0 0 880 565" role="img" aria-labelledby="title desc" xml:space="preserve">
-<!-- Made by docs/images/make_readme_svgs.py: change the script, not this file -->
+<!-- Made by go tool make-readme-svgs: change the tool, not this file -->
 <title id="title">link-picker: open a link in the profile and on the desktop you pick</title>
 <desc id="desc">Animation: on Desktop 2, a click on the link https://example.com/ in a chat app brings up link-picker's window at the cursor, on the same desktop. The left list, Browser and profile, holds the browser profiles (1 Google Chrome · Work, 2 Google Chrome · Personal, 3 Microsoft Edge · Testing); the right list, Desktop, the desktops, with This desktop (Desktop 2) first and selected. The down arrow key moves to Google Chrome · Personal and Enter opens the link: a Chrome window of the Personal profile opens in front, on Desktop 2. The strip under the screen shows Desktops 1 to 3, with Desktop 2 current all along, though Desktop 1 has a Chrome window of its own.</desc>
 <style>

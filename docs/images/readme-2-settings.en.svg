@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="880" height="580" viewBox="0 0 880 580" role="img" aria-labelledby="title desc" xml:space="preserve">
-<!-- Made by docs/images/make_readme_svgs.py: change the script, not this file -->
+<!-- Made by go tool make-readme-svgs: change the tool, not this file -->
 <title id="title">link-picker's settings window</title>
 <desc id="desc">Animation: link-picker's settings window, in English, with its sections Registration (registered with this exe; Link Picker is the default browser), Language, Last choice, Browsers and profiles (Google Chrome · Work, Google Chrome · Personal and Microsoft Edge · Testing, each with a check box) and Start menu and location. A click unchecks Microsoft Edge · Testing: the window that picks a browser no longer shows that row. Then the language box is set to 日本語, and every text of the window switches to Japanese at once.</desc>
 <style>

@@ -334,18 +334,19 @@ notes of a release.
 
 ### The README's images
 
-`docs/images/make_readme_svgs.py` (Python, standard library only) makes the animations above, in English and Japanese.
-Change the script, not the SVGs:
+`go tool make-readme-svgs` (`cmd/make-readme-svgs`, Go standard library only) makes the animations above, in English
+and Japanese. Change the Go code under `internal/readmesvg/`, not the SVGs:
 
 ```sh
-python3 docs/images/make_readme_svgs.py          # writes the SVGs
-python3 docs/images/make_readme_svgs.py --check  # compares them instead (CI)
+go tool make-readme-svgs          # writes the SVGs
+go tool make-readme-svgs --check  # compares them instead (CI)
 ```
 
 ### Dependencies
 
 - `Cargo.lock` takes only versions of crates published at least 7 days before. Downgrade a crate that is too new with
   `cargo update -p <crate> --precise <version>`.
+- `mise.toml` / `mise.lock` pins the Go toolchain and linters with `minimum_release_age = "7d"`.
 - `nix/flake.lock` is updated with `nix run 'github:pollenjp/dotfiles?dir=nix#flake-lock-age' -- update nix`, which
   picks revisions published at least 7 days before (not with a bare `nix flake update`). CI checks it.
 
