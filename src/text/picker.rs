@@ -1,6 +1,6 @@
 //! 選ぶ窓の字と、リンクを開くときの誤りの文。
 //!
-//! README の図の script (`docs/images/make_readme_svgs.py`) は、`PICKER_EN`・`PICKER_JA` の字と desktop の名前の形を
+//! README の図を作る tool (`go tool make-readme-svgs`) は、`PICKER_EN`・`PICKER_JA` の字と desktop の名前の形を
 //! この file から写して突き合わせる。
 
 use super::Lang;

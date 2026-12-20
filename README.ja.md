@@ -285,17 +285,18 @@ nix develop "path:$PWD/nix" --command cargo clippy --all-targets --target x86_64
 
 ### README の図
 
-上のアニメーションは `docs/images/make_readme_svgs.py` (Python の標準ライブラリだけ) が、どれも英語版と日本語版を作ります。SVG を手で直さず、script を直します:
+上のアニメーションは `go tool make-readme-svgs` (`cmd/make-readme-svgs`、Go の標準ライブラリだけ) が、どれも英語版と日本語版を作ります。SVG を手で直さず、`internal/readmesvg/` の Go コードを直します:
 
 ```sh
-python3 docs/images/make_readme_svgs.py          # SVG を書く
-python3 docs/images/make_readme_svgs.py --check  # 書かずに突き合わせる (CI)
+go tool make-readme-svgs          # SVG を書く
+go tool make-readme-svgs --check  # 書かずに突き合わせる (CI)
 ```
 
 ### 依存の版
 
 - `Cargo.lock` には、公開から 7 日以上たった版の crate だけを置きます。新しすぎる版は
   `cargo update -p <crate> --precise <版>` で下げます。
+- `mise.toml`・`mise.lock` は Go と静的解析ツールを `minimum_release_age = "7d"` で固定します。
 - `nix/flake.lock` は `nix run 'github:pollenjp/dotfiles?dir=nix#flake-lock-age' -- update nix` で上げます (公開から 7 日以上たった revision を選ぶ。素の `nix flake update` は使わない)。CI が見張ります。
 
 ### release を出す

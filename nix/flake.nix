@@ -1,5 +1,5 @@
 {
-  description = "link-picker の依存ツール (Rust と mingw-w64 で x86_64-pc-windows-gnu へ cross build する・README の図を作る python3)";
+  description = "link-picker の依存ツール (Rust と mingw-w64 で x86_64-pc-windows-gnu へ cross build する)";
 
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/nixpkgs-unstable";
@@ -45,8 +45,6 @@
             packages = [
               rust
               mingw.stdenv.cc
-              # README の動く SVG を作る script (docs/images/make_readme_svgs.py。標準ライブラリだけ)
-              pkgs.python3
             ];
             CARGO_TARGET_X86_64_PC_WINDOWS_GNU_LINKER = "${mingw.stdenv.cc}/bin/x86_64-w64-mingw32-gcc";
             CARGO_TARGET_X86_64_PC_WINDOWS_GNU_RUSTFLAGS = "-L native=${mingw.windows.pthreads}/lib";

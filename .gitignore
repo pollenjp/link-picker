@@ -2,5 +2,4 @@
 result
 result-*
 .direnv/
-__pycache__/
 /dist/

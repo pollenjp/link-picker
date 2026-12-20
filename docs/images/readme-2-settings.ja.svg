@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="880" height="580" viewBox="0 0 880 580" role="img" aria-labelledby="title desc" xml:space="preserve">
-<!-- Made by docs/images/make_readme_svgs.py: change the script, not this file -->
+<!-- Made by go tool make-readme-svgs: change the tool, not this file -->
 <title id="title">link-picker の設定の窓</title>
 <desc id="desc">アニメーション: link-picker の設定の窓 (日本語)。節は 登録 (この exe で登録してあり、既定のブラウザは Link Picker)・言語・前の選択・ブラウザと profile (Google Chrome · 仕事、Google Chrome · 個人、Microsoft Edge · 試験。それぞれにチェックボックス)・スタートメニューと置き場所。Microsoft Edge · 試験 のチェックを外すと、選ぶ窓にその行が出なくなる。続けて言語で English を選ぶと、窓の字がすぐ英語に替わる。</desc>
 <style>
