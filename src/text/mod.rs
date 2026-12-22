@@ -3,6 +3,7 @@
 //! 字はここに集め、言語 (`Lang`) を渡して引く。設定の名前・値・JSON の符号は言語によらない。
 
 pub mod cli;
+pub mod history;
 pub mod picker;
 pub mod settings;
 

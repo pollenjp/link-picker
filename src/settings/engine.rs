@@ -4,10 +4,13 @@
 //! ここで決める。Linux の `cargo test` では偽の `System` で確かめる。
 
 use crate::browser::{Browser, same_path};
+use crate::hotkey::DEFAULT_HOTKEY;
 use crate::model::{RowRef, ordered_rows, same_id};
-use crate::register::{PROG_ID, RegState, registration_state};
+use crate::register::{PROG_ID, RegState, TrayRegState, registration_state};
 use crate::settings::catalog::{LangChoice, Name, Want, order_text, parse_order, want_text};
-use crate::settings::file::{self, HIDDEN, LANG, ORDER, Parsed, REMEMBER_LAST};
+use crate::settings::file::{
+    self, HIDDEN, HISTORY, HISTORY_HOTKEY, HISTORY_LIMIT, LANG, ORDER, Parsed, REMEMBER_LAST,
+};
 use crate::state::Choice;
 use crate::text::Lang;
 
@@ -55,8 +58,33 @@ pub trait System {
     fn open_default_apps(&self) -> Result<(), String>;
     /// exe のフォルダを開く。
     fn open_folder(&self) -> Result<(), String>;
+    /// トレイ常駐 (`HKCU\...\Run` の `LinkPicker`) のようす。
+    fn tray_run(&self) -> Result<TrayRunNow, String>;
+    /// トレイ常駐を有効にする (`Run` に登録し、動いていなければ起こす)。
+    fn set_tray_on(&self, exe: &str) -> Result<(), String>;
+    /// トレイ常駐を無効にする (`Run` から消し、動いていれば止める)。
+    fn set_tray_off(&self) -> Result<(), String>;
+    /// 動いているトレイ常駐に設定の再読み込みを知らせる。
+    fn notify_tray_reload(&self);
+    /// 履歴の保存件数。
+    fn history_count(&self) -> usize;
+    /// 履歴ファイルの置き場所。
+    fn history_where(&self) -> String;
+    /// 履歴ウィンドウを開く。
+    fn open_history(&self) -> Result<(), String>;
+    /// 履歴を全消去する。消したら true、もともと空なら false。
+    fn clear_history(&self) -> Result<bool, String>;
     /// Windows の表示言語。
     fn ui_lang(&self) -> Lang;
+}
+
+/// トレイ常駐 (`HKCU\...\Run`) のようすと置き場所。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TrayRunNow {
+    /// ようす。
+    pub state: TrayRegState,
+    /// 置き場所 (見せるだけ)。
+    pub where_: String,
 }
 
 /// スタートメニューのショートカットのようす。
@@ -203,6 +231,10 @@ pub struct Info {
     pub last: Option<String>,
     /// 控えの置き場所。
     pub state_where: String,
+    /// 履歴の保存件数。
+    pub history_count: usize,
+    /// 履歴の置き場所。
+    pub history_where: String,
     /// 版。
     pub version: String,
     /// 動いている exe。
@@ -231,6 +263,9 @@ fn field_of(name: &Name) -> Option<&'static str> {
     match name {
         Name::Lang => Some(LANG),
         Name::RememberLast => Some(REMEMBER_LAST),
+        Name::History => Some(HISTORY),
+        Name::HistoryLimit => Some(HISTORY_LIMIT),
+        Name::HistoryHotkey => Some(HISTORY_HOTKEY),
         Name::Browser(_) => Some(HIDDEN),
         Name::BrowserOrder => Some(ORDER),
         _ => None,
@@ -277,6 +312,8 @@ fn file_item(
     let where_ = ctx.sys.settings_where();
     let default = match name {
         Name::Lang | Name::BrowserOrder => Some("default"),
+        Name::HistoryLimit => Some("500"),
+        Name::HistoryHotkey => Some(DEFAULT_HOTKEY),
         _ => Some("on"),
     };
     let mut item = Item {
@@ -310,6 +347,9 @@ fn file_item(
     item.value = Some(match name {
         Name::Lang => prefs.lang.code().to_string(),
         Name::RememberLast => on_off(prefs.remember_last),
+        Name::History => on_off(prefs.history),
+        Name::HistoryLimit => prefs.history_limit.to_string(),
+        Name::HistoryHotkey => prefs.history_hotkey.canonical(),
         Name::Browser(id) => on_off(!prefs.is_hidden(id)),
         Name::BrowserOrder => order_text(&prefs.order),
         _ => unreachable!("not a file setting"),
@@ -402,12 +442,40 @@ fn start_menu_item(ctx: &Ctx<'_>) -> Item {
     item
 }
 
+fn tray_item(ctx: &Ctx<'_>) -> Item {
+    let mut item = Item {
+        name: Name::Tray,
+        value: None,
+        default: Some("off"),
+        state: State::Ok,
+        where_: String::new(),
+        label: None,
+        present: None,
+    };
+    match ctx.sys.tray_run() {
+        Ok(now) => {
+            item.where_ = now.where_;
+            let (on, state) = match now.state {
+                TrayRegState::Missing => (false, State::Missing),
+                TrayRegState::Ok => (true, State::Ok),
+                TrayRegState::OtherExe(exe) => (false, State::OtherExe(exe)),
+                TrayRegState::Foreign(target) => (false, State::Foreign(target)),
+            };
+            item.value = Some(on_off(on));
+            item.state = state;
+        }
+        Err(e) => item.state = State::Unreadable(e),
+    }
+    item
+}
+
 /// 1 つの設定の今の値。
 pub fn get(ctx: &Ctx<'_>, name: &Name) -> Item {
     match name {
         Name::Registered => registered_item(ctx),
         Name::DefaultBrowser => default_browser_item(ctx),
         Name::StartMenu => start_menu_item(ctx),
+        Name::Tray => tray_item(ctx),
         _ => {
             let browsers = if matches!(name, Name::Browser(_)) {
                 ctx.sys.browsers()
@@ -419,8 +487,8 @@ pub fn get(ctx: &Ctx<'_>, name: &Name) -> Item {
     }
 }
 
-/// すべての設定の今の値。並びは registered・default-browser・lang・remember-last・`browser.<行>` (選ぶ窓の並び)・
-/// browser-order・start-menu。
+/// すべての設定の今の値。並びは registered・default-browser・lang・remember-last・history・history-limit・
+/// history-hotkey・`browser.<行>` (選ぶ窓の並び)・browser-order・start-menu・tray。
 pub fn list(ctx: &Ctx<'_>) -> Vec<Item> {
     let parsed = read_file(ctx);
     let browsers = ctx.sys.browsers();
@@ -433,12 +501,16 @@ pub fn list(ctx: &Ctx<'_>) -> Vec<Item> {
         default_browser_item(ctx),
         file_item(ctx, &Name::Lang, &parsed, &browsers),
         file_item(ctx, &Name::RememberLast, &parsed, &browsers),
+        file_item(ctx, &Name::History, &parsed, &browsers),
+        file_item(ctx, &Name::HistoryLimit, &parsed, &browsers),
+        file_item(ctx, &Name::HistoryHotkey, &parsed, &browsers),
     ];
     for row in unique_rows(&browsers, &order) {
         items.push(file_item(ctx, &Name::Browser(row.id), &parsed, &browsers));
     }
     items.push(file_item(ctx, &Name::BrowserOrder, &parsed, &browsers));
     items.push(start_menu_item(ctx));
+    items.push(tray_item(ctx));
     items
 }
 
@@ -480,6 +552,8 @@ pub fn info(ctx: &Ctx<'_>) -> Info {
     Info {
         last,
         state_where: ctx.sys.state_where(),
+        history_count: ctx.sys.history_count(),
+        history_where: ctx.sys.history_where(),
         version: ctx.version.to_string(),
         exe: ctx.sys.exe(),
         settings_where: ctx.sys.settings_where(),
@@ -538,6 +612,9 @@ fn set_file(ctx: &Ctx<'_>, wants: &[&(Name, Want)]) -> Vec<Change> {
             match (name, want) {
                 (Name::Lang, Want::Lang(choice)) => prefs.lang = *choice,
                 (Name::RememberLast, Want::On(on)) => prefs.remember_last = *on,
+                (Name::History, Want::On(on)) => prefs.history = *on,
+                (Name::HistoryLimit, Want::Limit(limit)) => prefs.history_limit = *limit,
+                (Name::HistoryHotkey, Want::Hotkey(hk)) => prefs.history_hotkey = *hk,
                 (Name::Browser(id), Want::On(true)) => prefs.hidden.retain(|h| !same_id(h, id)),
                 (Name::Browser(id), Want::On(false)) => {
                     if !prefs.is_hidden(id) {
@@ -553,12 +630,16 @@ fn set_file(ctx: &Ctx<'_>, wants: &[&(Name, Want)]) -> Vec<Change> {
                 .any(|(f, _)| Some(*f) == field_of(name));
             changed.push(prefs != before || was_ignored || parsed.not_object);
         }
-        let result = if changed.iter().any(|c| *c) {
+        let wrote = changed.iter().any(|c| *c);
+        let result = if wrote {
             ctx.sys
                 .write_settings(&file::render(old.as_deref(), &prefs))
         } else {
             Ok(())
         };
+        if wrote && result.is_ok() {
+            ctx.sys.notify_tray_reload();
+        }
         out = wants
             .iter()
             .zip(&changed)
@@ -622,7 +703,42 @@ fn set_start_menu(ctx: &Ctx<'_>, on: bool) -> Done {
     }
 }
 
-/// 欲しい値にする。名前の並びによらず、file の設定を 1 度に書いてから、registered、start-menu の順にする。
+fn set_tray(ctx: &Ctx<'_>, on: bool) -> Done {
+    let exe = ctx.sys.exe();
+    let now = match ctx.sys.tray_run() {
+        Ok(now) => now.state,
+        Err(e) => return Done::Failed(Why::Error(e)),
+    };
+    let result = match (&now, on) {
+        (TrayRegState::Foreign(target), true) => {
+            return Done::Failed(Why::Foreign(target.clone()));
+        }
+        (TrayRegState::Foreign(_) | TrayRegState::Missing, false) => {
+            // 動いているトレイがあれば止めておく
+            if let Err(e) = ctx.sys.set_tray_off() {
+                return Done::Failed(Why::Error(e));
+            }
+            return Done::Already;
+        }
+        (TrayRegState::Ok, true) => {
+            // 登録は既にあるが、トレイが止まっている場合があるので起動を確実にする
+            if let Err(e) = ctx.sys.set_tray_on(&exe) {
+                return Done::Failed(Why::Error(e));
+            }
+            return Done::Already;
+        }
+        (_, true) => ctx.sys.set_tray_on(&exe),
+        (TrayRegState::Ok | TrayRegState::OtherExe(_), false) => ctx.sys.set_tray_off(),
+    };
+    match (result, ctx.sys.tray_run()) {
+        (Err(e), _) => Done::Failed(Why::Error(e)),
+        (Ok(()), Ok(after)) if on && after.state == TrayRegState::Ok => Done::Changed,
+        (Ok(()), Ok(after)) if !on && after.state == TrayRegState::Missing => Done::Changed,
+        (Ok(()), _) => Done::Failed(Why::NotAsAsked),
+    }
+}
+
+/// 欲しい値にする。名前の並びによらず、file の設定を 1 度に書いてから、registered、start-menu、tray の順にする。
 /// 結果は `wants` の並び。
 pub fn set(ctx: &Ctx<'_>, wants: &[(Name, Want)]) -> Vec<Change> {
     let mut results: Vec<Option<Change>> = vec![None; wants.len()];
@@ -633,7 +749,12 @@ pub fn set(ctx: &Ctx<'_>, wants: &[(Name, Want)]) -> Vec<Change> {
             results[*i] = Some(change);
         }
     }
-    for kind in [Name::Registered, Name::StartMenu, Name::DefaultBrowser] {
+    for kind in [
+        Name::Registered,
+        Name::StartMenu,
+        Name::Tray,
+        Name::DefaultBrowser,
+    ] {
         for (i, (name, want)) in wants.iter().enumerate() {
             if *name != kind {
                 continue;
@@ -641,6 +762,7 @@ pub fn set(ctx: &Ctx<'_>, wants: &[(Name, Want)]) -> Vec<Change> {
             let done = match (name, want) {
                 (Name::Registered, Want::On(on)) => set_registered(ctx, *on),
                 (Name::StartMenu, Want::On(on)) => set_start_menu(ctx, *on),
+                (Name::Tray, Want::On(on)) => set_tray(ctx, *on),
                 _ => Done::Failed(Why::ReadOnly),
             };
             results[i] = Some(Change {
@@ -683,6 +805,16 @@ pub fn open_folder(ctx: &Ctx<'_>) -> Vec<Change> {
     action("open-folder", ctx.sys.open_folder().map(|()| true))
 }
 
+/// 履歴ウィンドウを開く (`open-history`)。
+pub fn open_history(ctx: &Ctx<'_>) -> Vec<Change> {
+    action("open-history", ctx.sys.open_history().map(|()| true))
+}
+
+/// 履歴を全消去する (`clear-history`)。
+pub fn clear_history(ctx: &Ctx<'_>) -> Vec<Change> {
+    action("clear-history", ctx.sys.clear_history())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -716,6 +848,7 @@ mod tests {
     fn set_order_of_effects() {
         let f = Fake::new();
         let wants = vec![
+            (Name::Tray, Want::On(true)),
             (Name::StartMenu, Want::On(true)),
             (Name::Registered, Want::On(true)),
             (Name::Lang, Want::Lang(LangChoice::En)),
@@ -723,12 +856,18 @@ mod tests {
         let changes = set(&f.ctx(), &wants);
         assert_eq!(
             f.effects.borrow().as_slice(),
-            ["write-settings", "register", "place-shortcut"]
+            [
+                "write-settings",
+                "notify-tray-reload",
+                "register",
+                "place-shortcut",
+                "set-tray-on"
+            ]
         );
         let whats: Vec<&str> = changes.iter().map(|c| c.what.as_str()).collect();
         assert_eq!(
             whats,
-            ["start-menu", "registered", "lang"],
+            ["tray", "start-menu", "registered", "lang"],
             "in the order asked"
         );
     }
@@ -862,11 +1001,15 @@ mod tests {
                 "default-browser",
                 "lang",
                 "remember-last",
+                "history",
+                "history-limit",
+                "history-hotkey",
                 "browser.Firefox-308046B0AF4A39CB",
                 "browser.chrome/Default",
                 "browser.chrome/Profile 1",
                 "browser-order",
-                "start-menu"
+                "start-menu",
+                "tray"
             ]
         );
     }
@@ -953,5 +1096,55 @@ mod tests {
         assert_eq!(i.exe, EXE);
         assert_eq!(i.version, "0.1.0");
         assert_eq!(i.last, None);
+        assert_eq!(i.history_count, 0);
+    }
+
+    #[test]
+    fn tray_and_history_settings_and_actions() {
+        use crate::hotkey::HotkeySetting;
+
+        let f = Fake::new();
+        assert_eq!(get(&f.ctx(), &Name::History).value.as_deref(), Some("on"));
+        assert_eq!(
+            get(&f.ctx(), &Name::HistoryLimit).value.as_deref(),
+            Some("500")
+        );
+        assert_eq!(
+            get(&f.ctx(), &Name::HistoryHotkey).value.as_deref(),
+            Some("Ctrl+Alt+H")
+        );
+        assert_eq!(get(&f.ctx(), &Name::Tray).state, State::Missing);
+
+        assert_eq!(set1(&f, Name::History, Want::On(false)), Done::Changed);
+        assert_eq!(
+            set1(&f, Name::HistoryLimit, Want::Limit(200)),
+            Done::Changed
+        );
+        assert_eq!(
+            set1(&f, Name::HistoryHotkey, Want::Hotkey(HotkeySetting::Off)),
+            Done::Changed
+        );
+        assert!(f.effects.borrow().contains(&"notify-tray-reload"));
+
+        assert_eq!(set1(&f, Name::Tray, Want::On(true)), Done::Changed);
+        assert_eq!(get(&f.ctx(), &Name::Tray).value.as_deref(), Some("on"));
+        assert_eq!(set1(&f, Name::Tray, Want::On(true)), Done::Already);
+        assert_eq!(set1(&f, Name::Tray, Want::On(false)), Done::Changed);
+        assert_eq!(get(&f.ctx(), &Name::Tray).state, State::Missing);
+
+        // Foreign Run value is never overwritten or deleted
+        *f.tray.borrow_mut() = TrayRegState::Foreign(r#""C:\other\app.exe""#.into());
+        assert_eq!(
+            set1(&f, Name::Tray, Want::On(true)),
+            Done::Failed(Why::Foreign(r#""C:\other\app.exe""#.into()))
+        );
+        assert_eq!(set1(&f, Name::Tray, Want::On(false)), Done::Already);
+        assert!(matches!(*f.tray.borrow(), TrayRegState::Foreign(_)));
+
+        // Actions
+        f.history_count.set(3);
+        assert_eq!(clear_history(&f.ctx())[0].done, Done::Changed);
+        assert_eq!(clear_history(&f.ctx())[0].done, Done::Already);
+        assert_eq!(open_history(&f.ctx())[0].done, Done::Changed);
     }
 }

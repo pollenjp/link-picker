@@ -10,6 +10,10 @@ pub fn usage(lang: Lang) -> String {
         Lang::En => "\
 Usage:
   link-picker <URL>      shows the window to pick a browser profile and a desktop, and opens the URL there
+  link-picker --history  opens the link history window
+  link-picker --tray     keeps link-picker in the system tray with the global shortcut
+  link-picker --tray-quit
+                         stops the running system tray instance
   link-picker --list     prints the browsers, profiles, desktops and browser windows it finds
   link-picker --settings …
                          the settings (link-picker --settings help)
@@ -26,6 +30,10 @@ In PowerShell, add `| Out-String` to wait for it and see its output (it is a GUI
         Lang::Ja => "\
 使い方:
   link-picker <URL>      開くブラウザ・profile と desktop を選ぶ窓を出して開く
+  link-picker --history  開いたページの履歴ウィンドウを開く
+  link-picker --tray     システムトレイに常駐し、グローバルショートカットで履歴を開く
+  link-picker --tray-quit
+                         常駐しているシステムトレイを終了する
   link-picker --list     見つけたブラウザ・profile・desktop・ブラウザの窓を出す
   link-picker --settings …
                          設定 (link-picker --settings help)
@@ -392,6 +400,42 @@ pub fn moved_running(lang: Lang, aside: &str) -> String {
     match lang {
         Lang::En => format!("Moved the running exe: {aside}"),
         Lang::Ja => format!("動いている exe を動かした: {aside}"),
+    }
+}
+
+/// 常駐トレイを止めた。
+pub fn tray_stopped(lang: Lang) -> &'static str {
+    match lang {
+        Lang::En => "Stopped the running system tray instance",
+        Lang::Ja => "常駐していたシステムトレイを終了した",
+    }
+}
+
+/// 常駐トレイを再起動した。
+pub fn tray_restarted(lang: Lang) -> &'static str {
+    match lang {
+        Lang::En => "Restarted the system tray instance",
+        Lang::Ja => "システムトレイを再起動した",
+    }
+}
+
+/// 常駐トレイを再起動できなかった。
+pub fn tray_not_restarted(lang: Lang, error: &str) -> String {
+    match lang {
+        Lang::En => format!("Could not restart the system tray instance: {error}"),
+        Lang::Ja => format!("システムトレイを再起動できなかった: {error}"),
+    }
+}
+
+/// link-picker のものでない自動起動の値を残した。
+pub fn run_foreign(lang: Lang, target: &str) -> String {
+    match lang {
+        Lang::En => {
+            format!("Left alone: HKCU\\...\\Run\\LinkPicker is not link-picker's ({target})")
+        }
+        Lang::Ja => {
+            format!("残した: HKCU\\...\\Run\\LinkPicker は link-picker のものでない ({target})")
+        }
     }
 }
 

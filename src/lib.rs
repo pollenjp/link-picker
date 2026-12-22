@@ -7,6 +7,8 @@ pub mod aumid;
 pub mod browser;
 pub mod cli;
 pub mod desktop;
+pub mod history;
+pub mod hotkey;
 pub mod launch;
 pub mod listing;
 pub mod model;

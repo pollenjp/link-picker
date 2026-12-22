@@ -43,6 +43,10 @@ pub enum Command {
     OpenDefaultApps,
     /// `open-folder`。
     OpenFolder,
+    /// `open-history`。
+    OpenHistory,
+    /// `clear-history`。
+    ClearHistory,
 }
 
 /// `--settings` の後ろの引数を読む。
@@ -104,13 +108,15 @@ pub fn parse(args: &[String]) -> Result<Command, Usage> {
                 json,
             })
         }
-        "forget-last" | "open-default-apps" | "open-folder" => {
+        "forget-last" | "open-default-apps" | "open-folder" | "open-history" | "clear-history" => {
             no_json()?;
             none_left(0)?;
             Ok(match word.as_str() {
                 "forget-last" => Command::ForgetLast,
                 "open-default-apps" => Command::OpenDefaultApps,
-                _ => Command::OpenFolder,
+                "open-folder" => Command::OpenFolder,
+                "open-history" => Command::OpenHistory,
+                _ => Command::ClearHistory,
             })
         }
         other => Err(Usage::UnknownWord(other.to_string())),
@@ -161,6 +167,8 @@ pub fn run(
                     "info": {
                         "last": info.last,
                         "state": info.state_where,
+                        "historyCount": info.history_count,
+                        "history": info.history_where,
                         "version": info.version,
                         "exe": info.exe,
                         "settings": info.settings_where,
@@ -229,6 +237,8 @@ pub fn run(
         Command::ForgetLast => changes(lang, &engine::forget_last(ctx), out),
         Command::OpenDefaultApps => changes(lang, &engine::open_default_apps(ctx), out),
         Command::OpenFolder => changes(lang, &engine::open_folder(ctx), out),
+        Command::OpenHistory => changes(lang, &engine::open_history(ctx), out),
+        Command::ClearHistory => changes(lang, &engine::clear_history(ctx), out),
     }
 }
 
@@ -376,6 +386,8 @@ mod tests {
         assert_eq!(p(&["get"]), Err(Usage::NoValue("get".into())));
         assert_eq!(p(&["nope"]), Err(Usage::UnknownWord("nope".into())));
         assert_eq!(p(&["open-folder"]), Ok(Command::OpenFolder));
+        assert_eq!(p(&["open-history"]), Ok(Command::OpenHistory));
+        assert_eq!(p(&["clear-history"]), Ok(Command::ClearHistory));
     }
 
     #[test]

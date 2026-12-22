@@ -5,8 +5,11 @@ use std::collections::HashMap;
 
 use crate::browser::{Browser, KNOWN_BROWSERS};
 use crate::profile::Profile;
-use crate::register::{APP_KEY, CLASS_KEY, CLIENT_KEY, REGISTERED_APPS_KEY, registration};
-use crate::settings::engine::{Ctx, ShortcutNow, ShortcutState, System};
+use crate::register::{
+    APP_KEY, CLASS_KEY, CLIENT_KEY, REGISTERED_APPS_KEY, RUN_KEY, RUN_VALUE, TrayRegState,
+    registration,
+};
+use crate::settings::engine::{Ctx, ShortcutNow, ShortcutState, System, TrayRunNow};
 use crate::state::Choice;
 use crate::text::Lang;
 
@@ -34,6 +37,10 @@ pub struct Fake {
     pub defaults_error: RefCell<Option<String>>,
     /// ショートカット。
     pub shortcut: RefCell<ShortcutState>,
+    /// トレイ常駐 (`HKCU\...\Run`)。
+    pub tray: RefCell<TrayRegState>,
+    /// 履歴件数。
+    pub history_count: Cell<usize>,
     /// 控え。
     pub last: RefCell<Option<Choice>>,
     /// したことの並び (書く・登録する・ショートカットを置くなど)。
@@ -74,6 +81,8 @@ impl Fake {
             defaults: RefCell::new((Some("ChromeHTML".into()), Some("ChromeHTML".into()))),
             defaults_error: RefCell::new(None),
             shortcut: RefCell::new(ShortcutState::Missing),
+            tray: RefCell::new(TrayRegState::Missing),
+            history_count: Cell::new(0),
             last: RefCell::new(None),
             effects: RefCell::new(Vec::new()),
             browsers: vec![
@@ -244,6 +253,49 @@ impl System for Fake {
     fn open_folder(&self) -> Result<(), String> {
         self.effects.borrow_mut().push("open-folder");
         Ok(())
+    }
+
+    fn tray_run(&self) -> Result<TrayRunNow, String> {
+        Ok(TrayRunNow {
+            state: self.tray.borrow().clone(),
+            where_: format!(r"HKCU\{RUN_KEY}\{RUN_VALUE}"),
+        })
+    }
+
+    fn set_tray_on(&self, _exe: &str) -> Result<(), String> {
+        self.effects.borrow_mut().push("set-tray-on");
+        *self.tray.borrow_mut() = TrayRegState::Ok;
+        Ok(())
+    }
+
+    fn set_tray_off(&self) -> Result<(), String> {
+        self.effects.borrow_mut().push("set-tray-off");
+        if !matches!(*self.tray.borrow(), TrayRegState::Foreign(_)) {
+            *self.tray.borrow_mut() = TrayRegState::Missing;
+        }
+        Ok(())
+    }
+
+    fn notify_tray_reload(&self) {
+        self.effects.borrow_mut().push("notify-tray-reload");
+    }
+
+    fn history_count(&self) -> usize {
+        self.history_count.get()
+    }
+
+    fn history_where(&self) -> String {
+        r"C:\Users\u\AppData\Roaming\link-picker\history.json".to_string()
+    }
+
+    fn open_history(&self) -> Result<(), String> {
+        self.effects.borrow_mut().push("open-history");
+        Ok(())
+    }
+
+    fn clear_history(&self) -> Result<bool, String> {
+        self.effects.borrow_mut().push("clear-history");
+        Ok(self.history_count.replace(0) > 0)
     }
 
     fn ui_lang(&self) -> Lang {
