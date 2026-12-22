@@ -5,15 +5,17 @@ pub mod window;
 
 use std::cell::Cell;
 use std::path::Path;
+use std::process::{Command as ProcessCommand, Stdio};
 use std::time::Duration;
 
 use super::inventory::{self, settings_path, state_path};
 use super::vdesk::Com;
-use super::{console, mutex, reg, shell, shortcut};
+use super::{console, history_store, mutex, reg, shell, shortcut, tray};
 use crate::browser::Browser;
-use crate::register::{CLIENT_KEY, registration, settings_uri};
+use crate::cli::HISTORY;
+use crate::register::{CLIENT_KEY, RUN_KEY, RUN_VALUE, registration, settings_uri, tray_reg_state};
 use crate::settings::cli::{self, Command};
-use crate::settings::engine::{Ctx, ShortcutNow, System};
+use crate::settings::engine::{Ctx, ShortcutNow, System, TrayRunNow};
 use crate::state::Choice;
 use crate::text::Lang;
 use crate::text::cli as cli_text;
@@ -214,6 +216,71 @@ impl System for WinSystem {
             .parent()
             .ok_or_else(|| cli_text::no_exe_path(self.lang(), &exe))?;
         shell::open(&display(dir))
+    }
+
+    fn tray_run(&self) -> Result<TrayRunNow, String> {
+        let where_ = format!(r"HKCU\{}\{RUN_VALUE}", reg::hkcu_path(RUN_KEY)?);
+        let value = reg::read_run_value()?;
+        Ok(TrayRunNow {
+            state: tray_reg_state(&self.exe(), value.as_deref()),
+            where_,
+        })
+    }
+
+    fn set_tray_on(&self, exe: &str) -> Result<(), String> {
+        reg::write_run_value(exe, self.lang())?;
+        // 試験時は実トレイプロセスを起こさない
+        if std::env::var_os(reg::TEST_REGISTRY).is_none() && !tray::is_running() {
+            tray::spawn_tray(exe)?;
+        }
+        Ok(())
+    }
+
+    fn set_tray_off(&self) -> Result<(), String> {
+        let current = reg::read_run_value()?;
+        if !matches!(
+            tray_reg_state(&self.exe(), current.as_deref()),
+            crate::register::TrayRegState::Foreign(_)
+        ) && let reg::Removal::Failed(e) = reg::remove_run_value()
+        {
+            return Err(e);
+        }
+        if std::env::var_os(reg::TEST_REGISTRY).is_none() {
+            let _ = tray::quit_running();
+        }
+        Ok(())
+    }
+
+    fn notify_tray_reload(&self) {
+        if std::env::var_os(reg::TEST_REGISTRY).is_none() {
+            tray::notify_reload();
+        }
+    }
+
+    fn history_count(&self) -> usize {
+        history_store::count_entries()
+    }
+
+    fn history_where(&self) -> String {
+        history_store::history_path()
+            .map(|p| display(&p))
+            .unwrap_or_else(|e| e.message(self.lang()))
+    }
+
+    fn open_history(&self) -> Result<(), String> {
+        let exe = self.exe();
+        ProcessCommand::new(&exe)
+            .arg(HISTORY)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .map(|_| ())
+            .map_err(|e| format!("{exe}: {e}"))
+    }
+
+    fn clear_history(&self) -> Result<bool, String> {
+        history_store::clear_history()
     }
 
     fn ui_lang(&self) -> Lang {

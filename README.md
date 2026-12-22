@@ -20,8 +20,9 @@ by default the link opens on that desktop.
   desktop, and Windows takes you there. (Other browsers get the URL alone, and choose the window themselves.)
 - **Another desktop when you ask.** Pick another desktop, and it switches there before it opens the link.
 - **Keys.** ↑↓, Tab, digits, Enter and Esc. The profile you used last comes selected, so Enter alone opens the link.
+- **History and system tray.** Every link you open is saved locally to `%APPDATA%\link-picker\history.json` (no network requests). Open the history window any time (`link-picker --history`), or keep link-picker in the system tray (`tray=on`) and press `Ctrl+Alt+H` to reopen a recent link in another profile/desktop (`Enter`) or in its original profile (`Shift+Enter`).
 - **Settings.** A settings window, and the same settings from the command line: the registration, the language
-  (English or Japanese), the rows to show and their order, and more.
+  (English or Japanese), the rows to show and their order, history and tray options, and more.
 - **An installer.** A per-user MSI, with no administrator rights, or a zip, with their SHA-256 checksums.
 
 ## Requirements
@@ -92,8 +93,8 @@ do it, and link-picker does not try.
   in place before: the same folder, the same registration and the same shortcut. If you choose another folder for the
   MSI, delete the old copy in `%LOCALAPPDATA%\Programs\link-picker` by hand.
 - **Together with the settings.** The MSI restores the parts you chose when it repairs or updates link-picker, and
-  removes them when it uninstalls it. If you turn on, in the settings, the registration or the Start menu shortcut
-  after you left that part out of the MSI, the MSI does not know of it: turn it off in the settings before you
+  removes them when it uninstalls it. If you turn on, in the settings, the registration, the Start menu shortcut or the
+  system tray autostart (`tray`) outside the MSI, the MSI does not know of it: turn it off in the settings before you
   uninstall, or add the part with **Modify**.
 
 ### With the zip
@@ -149,6 +150,30 @@ Click a link in an app. link-picker's window comes up at the cursor, in front, o
 - Links that an app opens in a browser of its own choosing (some parts of Windows and some apps open Microsoft Edge)
   do not go through the default browser, so they do not reach link-picker.
 
+### Link history and system tray
+
+Every time link-picker opens a link, it records the URL, timestamp, browser/profile and desktop locally in
+`%APPDATA%\link-picker\history.json` (up to `history-limit`, default 500 entries; turn off with `history=off`).
+
+Open the history window with `link-picker --history`, from the settings window (**Open history**), or from the system
+tray:
+
+- Turn on **Keep in the system tray (start at sign-in)** in the settings window (or `link-picker --settings set tray on`)
+  to keep a lightweight tray icon running (`link-picker --tray`) and start it at sign-in.
+- Click the tray icon or press the global shortcut (default `Ctrl+Alt+H`, configurable via `history-hotkey`) to open
+  the history window on your current virtual desktop.
+- Right-click the tray icon to open history, open settings, or quit the tray process.
+
+| Key in the history window | What it does |
+| --- | --- |
+| ↑ ↓ | selects a history entry (in the filter box, ↓ moves to the list) |
+| Enter, a double click | **Pick & reopen**: opens the picker window to reopen the URL in any profile or desktop |
+| Shift+Enter | **Original profile**: reopens the URL immediately in its original browser profile on the current desktop (falls back to the picker if that profile is no longer installed) |
+| Ctrl+C | copies the selected URL to the clipboard |
+| Ctrl+F, `/` | focuses the filter box (case-insensitive substring match on URL, browser/profile and desktop) |
+| Delete | deletes the selected entry from history |
+| Esc | clears the filter if non-empty, otherwise closes the window |
+
 ### Uninstall
 
 **Installed with the MSI.** Uninstall Link Picker in **Settings → Apps → Installed apps**, or with
@@ -174,6 +199,9 @@ Then choose your default browser again in **Settings → Apps → Default apps**
 | Command | What it does |
 | --- | --- |
 | `link-picker <URL>` | shows the window for an `http` or `https` URL (Windows starts it as `link-picker --single-argument <URL>`) |
+| `link-picker --history` | opens the link history window (`history` also works) |
+| `link-picker --tray` | starts the system tray icon and global shortcut |
+| `link-picker --tray-quit` | stops the running system tray instance |
 | `link-picker --list` | prints, and changes nothing: the browsers with their profiles, the desktops, the current desktop, and the browser windows with the profile and the desktop of each (not their titles). It prints the email addresses of signed-in profiles too: remove them before you share the output |
 | `link-picker --settings …` | reads and changes the settings: see [Settings](#settings) |
 | `link-picker install`, `link-picker uninstall` | install and uninstall without the MSI: see [Install](#with-the-zip) and [Uninstall](#uninstall). With the MSI installed, they refuse |
@@ -198,6 +226,9 @@ up there too.
 - **Last choice.** Whether the browser and profile you opened last come selected. **Forget** removes the saved choice.
 - **Browsers and profiles.** Uncheck a row to leave it out of the window that picks a browser; **Up** and **Down**
   change the order. If every row is left out, that window shows them all.
+- **History and system tray.** Turn on system tray autostart (`tray`), toggle history recording (`history`), edit or
+  disable the global shortcut (`history-hotkey`), adjust the maximum number of saved entries (`history-limit`), and open
+  or clear the saved history.
 - **Start menu and location.** The Start menu shortcut to this window, the version, and the folder of the exe.
 
 ### From the command line
@@ -212,6 +243,7 @@ up there too.
 | `link-picker --settings check <name>=<value> … [--json]` | compares: exit code 0 when all are the same, 1 when one differs, 2 for a mistake or a value it cannot read |
 | `link-picker --settings forget-last` | forgets the saved choice |
 | `link-picker --settings open-default-apps`, `… open-folder` | opens Link Picker's page in the default apps settings, the folder of the exe |
+| `link-picker --settings open-history`, `… clear-history` | opens the history window, removes all saved history entries |
 | `link-picker --settings help` | prints the words and the settings |
 
 | Setting | Values | Default | Kept in |
@@ -220,9 +252,13 @@ up there too.
 | `default-browser` | `on`, `off` (read only) | — | the defaults of Windows for `http` and `https` |
 | `lang` | `en`, `ja`, `default` | `default` | `%APPDATA%\link-picker\settings.json` |
 | `remember-last` | `on`, `off` | `on` | `settings.json` |
+| `history` | `on`, `off`, `default` | `on` | `settings.json` |
+| `history-limit` | `1` to `10000`, `default` | `500` | `settings.json` |
+| `history-hotkey` | `<keys>` (e.g. `Ctrl+Alt+H`), `off`, `default` | `Ctrl+Alt+H` | `settings.json` |
 | `browser.<row>` | `on`, `off` | `on` | `settings.json` |
 | `browser-order` | `<row>,<row>,…`, `default` | `default` | `settings.json` |
 | `start-menu` | `on`, `off` | `off` | `%APPDATA%\Microsoft\Windows\Start Menu\Programs\Link Picker.lnk` |
+| `tray` | `on`, `off` | `off` | `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` (`LinkPicker`) and the tray process |
 
 - A row is named after its browser and, when it has one, its profile's folder: `chrome/Default`, `edge/Profile 1`.
   The Chromium-based browsers link-picker knows have short names (`chrome`, `chrome-beta`, `chrome-dev`,
@@ -278,10 +314,10 @@ link-picker uses public, documented Windows APIs only. It does not use the undoc
   front or the process it started ends (having handed the URL to the browser that was already running).
 
 The design notes (in Japanese) are in
-[docs/superpowers/specs/2026-12-13-link-picker-design.md](docs/superpowers/specs/2026-12-13-link-picker-design.md) and,
-for the settings, [docs/superpowers/specs/2026-12-14-settings-design.md](docs/superpowers/specs/2026-12-14-settings-design.md) and, for the
-installer and the releases,
-[docs/superpowers/specs/2026-12-15-installer-design.md](docs/superpowers/specs/2026-12-15-installer-design.md).
+[docs/superpowers/specs/2026-12-13-link-picker-design.md](docs/superpowers/specs/2026-12-13-link-picker-design.md),
+[docs/superpowers/specs/2026-12-14-settings-design.md](docs/superpowers/specs/2026-12-14-settings-design.md) (settings),
+[docs/superpowers/specs/2026-12-15-installer-design.md](docs/superpowers/specs/2026-12-15-installer-design.md) (installer and releases), and
+[docs/superpowers/specs/2026-12-22-history-tray-design.md](docs/superpowers/specs/2026-12-22-history-tray-design.md) (history and system tray).
 
 ## Build
 

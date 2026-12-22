@@ -157,7 +157,10 @@
         <File Id="LicenseFile" Source="$(var.StageDir)\LICENSE" KeyPath="no" />
         <RemoveFolder Id="RemoveInstallFolder" Directory="INSTALLFOLDER" On="uninstall" />
         <RemoveFolder Id="RemoveProgramsFolder" Directory="ProgramsFolder" On="uninstall" />
-        <!-- 印のキーは、MSI を外すときに木ごと消す -->
+        <!-- 印のキーは、MSI を外すときに木ごと消す。
+             なお HKCU\Software\Microsoft\Windows\CurrentVersion\Run の LinkPicker 値は MSI の外で tray 設定により
+             書かれるため、単一値のアンインストール時削除の宣言的表を持たない Windows Installer では触らず、
+             設定の設計 (2026-12-15 §9 / 2026-12-22 §8) のとおりアンインストール前に設定で off にする。 -->
         <RemoveRegistryKey Root="HKCU" Key="Software\pollenjp\link-picker" Action="removeOnUninstall" />
         <RegistryValue Root="HKCU" Key="Software\pollenjp\link-picker" Name="InstallDir" Type="string" Value="[INSTALLFOLDER]" KeyPath="yes" />
       </Component>

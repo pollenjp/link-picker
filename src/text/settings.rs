@@ -20,6 +20,8 @@ Usage: link-picker --settings <word> …
   link-picker --settings forget-last              forget the saved choice (the last browser and profile)
   link-picker --settings open-default-apps        open Link Picker's page in the default apps settings
   link-picker --settings open-folder              open the folder of this exe
+  link-picker --settings open-history             open the link history window
+  link-picker --settings clear-history            remove all saved link history
 
 Settings
   registered        on | off   registered as a browser, with this exe
@@ -28,9 +30,13 @@ Settings
   lang              en | ja | default   the language of the windows and of this command line (default:
                                the display language of Windows)
   remember-last     on | off   select the last browser and profile in the window
+  history           on | off | default   save opened URLs to history.json (default: on)
+  history-limit     1..10000 | default   maximum number of history entries to keep (default: 500)
+  history-hotkey    <keys> | off | default   global shortcut to open history (default: Ctrl+Alt+H)
   browser.<row>     on | off   show the row in the window (the rows: link-picker --settings list)
   browser-order     <row>,<row>,… | default   the rows to put first in the window
   start-menu        on | off   Link Picker (this settings window) in the Start menu
+  tray              on | off   keep link-picker in the system tray (and start it at sign-in)
 
 In PowerShell, add `| Out-String` to wait for it and see its output (it is a GUI program)."
             .to_string(),
@@ -47,15 +53,21 @@ In PowerShell, add `| Out-String` to wait for it and see its output (it is a GUI
   link-picker --settings forget-last              控え (前に開いたブラウザと profile) を消す
   link-picker --settings open-default-apps        既定のアプリの設定で Link Picker のページを開く
   link-picker --settings open-folder              この exe のフォルダを開く
+  link-picker --settings open-history             履歴ウィンドウを開く
+  link-picker --settings clear-history            履歴をすべて消去する
 
 設定
   registered        on | off   この exe でブラウザとして登録してある
   default-browser   on | off   http と https の既定が Link Picker (読むだけ。既定のアプリの設定で選ぶ)
   lang              en | ja | default   窓とこのコマンドの言葉 (default は Windows の表示言語)
   remember-last     on | off   選ぶ窓で、前に開いたブラウザと profile を選んでおく
+  history           on | off | default   開いた URL を history.json に記録する (既定: on)
+  history-limit     1..10000 | default   履歴の保存件数上限 (既定: 500)
+  history-hotkey    <キー> | off | default   履歴を開くグローバルショートカット (既定: Ctrl+Alt+H)
   browser.<行>      on | off   選ぶ窓にその行を出す (行の名前は link-picker --settings list)
   browser-order     <行>,<行>,… | default   選ぶ窓で前に並べる行
   start-menu        on | off   スタートメニューに Link Picker (この設定の窓) を置く
+  tray              on | off   システムトレイに常駐する (サインイン時に自動起動)
 
 PowerShell で出力を受けるときは `| Out-String` を付ける (GUI の exe なので、そのままだと待たない)。"
             .to_string(),
@@ -127,6 +139,8 @@ pub fn state(lang: Lang, item: &Item) -> String {
         State::Missing => match (&item.name, ja) {
             (Name::Registered, false) => "not registered".to_string(),
             (Name::Registered, true) => "登録していません".to_string(),
+            (Name::Tray, false) => "not registered to start at sign-in".to_string(),
+            (Name::Tray, true) => "サインイン時の自動起動は登録していません".to_string(),
             (_, false) => "no shortcut".to_string(),
             (_, true) => "ショートカットはありません".to_string(),
         },
@@ -155,6 +169,12 @@ pub fn state(lang: Lang, item: &Item) -> String {
             (Name::Registered, true) => {
                 format!("{exe} で登録してあります (set registered on でこの exe で登録し直します)")
             }
+            (Name::Tray, false) => {
+                format!("Run entry starts {exe}: set tray on registers this exe")
+            }
+            (Name::Tray, true) => {
+                format!("自動起動は {exe} を起こします (set tray on でこの exe に直します)")
+            }
             (_, false) => format!("the shortcut starts {exe}: set start-menu on makes it again"),
             (_, true) => {
                 format!("ショートカットは {exe} を起こします (set start-menu on で作り直します)")
@@ -167,13 +187,18 @@ pub fn state(lang: Lang, item: &Item) -> String {
                 "the registration is incomplete: set registered on makes it again".to_string()
             }
         }
-        State::Foreign(target) => {
-            if ja {
-                format!("link-picker のものでないショートカットです (変えません): {target}")
-            } else {
-                format!("a shortcut that is not link-picker's (left alone): {target}")
+        State::Foreign(target) => match (&item.name, ja) {
+            (Name::Tray, false) => {
+                format!("a Run value that is not link-picker's (left alone): {target}")
             }
-        }
+            (Name::Tray, true) => {
+                format!("link-picker のものでない自動起動の値です (変えません): {target}")
+            }
+            (_, true) => {
+                format!("link-picker のものでないショートカットです (変えません): {target}")
+            }
+            (_, false) => format!("a shortcut that is not link-picker's (left alone): {target}"),
+        },
         State::NotDefault { http, https } => {
             let h = http.as_deref().unwrap_or(none_text(lang));
             let s = https.as_deref().unwrap_or(none_text(lang));
@@ -202,7 +227,7 @@ pub fn how(lang: Lang, item: &Item, effective: Lang) -> String {
     let ja = lang == Lang::Ja;
     let mut parts: Vec<String> = Vec::new();
     match &item.name {
-        Name::Registered | Name::StartMenu => {
+        Name::Registered | Name::StartMenu | Name::Tray => {
             if !item.where_.is_empty() {
                 parts.push(item.where_.clone());
             }
@@ -222,7 +247,11 @@ pub fn how(lang: Lang, item: &Item, effective: Lang) -> String {
             (None, false) => "(not here now)".to_string(),
             (None, true) => "(今は無い行)".to_string(),
         }),
-        Name::RememberLast | Name::BrowserOrder => {}
+        Name::RememberLast
+        | Name::History
+        | Name::HistoryLimit
+        | Name::HistoryHotkey
+        | Name::BrowserOrder => {}
     }
     let state = state(lang, item);
     if !state.is_empty() {
@@ -310,6 +339,22 @@ pub fn change(lang: Lang, c: &Change) -> String {
                 }
                 ("open-folder", _, Lang::En) => "open-folder: opened the folder".to_string(),
                 ("open-folder", _, Lang::Ja) => "open-folder: フォルダを開きました".to_string(),
+                ("open-history", _, Lang::En) => {
+                    "open-history: opened the history window".to_string()
+                }
+                ("open-history", _, Lang::Ja) => {
+                    "open-history: 履歴ウィンドウを開きました".to_string()
+                }
+                ("clear-history", true, Lang::En) => {
+                    "clear-history: cleared the link history".to_string()
+                }
+                ("clear-history", true, Lang::Ja) => {
+                    "clear-history: 履歴を消去しました".to_string()
+                }
+                ("clear-history", false, Lang::En) => {
+                    "clear-history: history is already empty".to_string()
+                }
+                ("clear-history", false, Lang::Ja) => "clear-history: 履歴はありません".to_string(),
                 (_, true, Lang::En) => format!("{what}: set to {}", c.to),
                 (_, true, Lang::Ja) => format!("{what}: {} にしました", c.to),
                 (_, false, Lang::En) => format!("{what}: already {}", c.to),
@@ -319,13 +364,20 @@ pub fn change(lang: Lang, c: &Change) -> String {
     }
 }
 
-/// `list` の後ろの行 (控え・版と exe・settings.json)。
+/// `list` の後ろの行 (控え・履歴・版と exe・settings.json)。
 pub fn info_lines(lang: Lang, info: &Info) -> Vec<String> {
     let last = match (&info.last, lang) {
         (Some(l), Lang::En) => format!("Saved choice: {l} ({})", info.state_where),
         (Some(l), Lang::Ja) => format!("控え: {l} ({})", info.state_where),
         (None, Lang::En) => "Saved choice: none".to_string(),
         (None, Lang::Ja) => "控え: なし".to_string(),
+    };
+    let history = match lang {
+        Lang::En => format!(
+            "History: {} entries ({})",
+            info.history_count, info.history_where
+        ),
+        Lang::Ja => format!("履歴: {} 件 ({})", info.history_count, info.history_where),
     };
     let version = match lang {
         Lang::En => format!("Version {} · {}", info.version, info.exe),
@@ -335,7 +387,7 @@ pub fn info_lines(lang: Lang, info: &Info) -> Vec<String> {
         Lang::En => format!("Settings file: {}", info.settings_where),
         Lang::Ja => format!("設定のファイル: {}", info.settings_where),
     };
-    vec![last, version, file]
+    vec![last, history, version, file]
 }
 
 /// 設定の窓の決まった字。
@@ -373,6 +425,24 @@ pub struct WindowText {
     pub down: &'static str,
     /// 元の並びに戻すボタン。
     pub reset_order: &'static str,
+    /// 履歴とトレイの group の見出し。
+    pub group_history: &'static str,
+    /// `tray` のチェックボックス。
+    pub tray: &'static str,
+    /// `history` のチェックボックス。
+    pub history: &'static str,
+    /// ホットキーの札。
+    pub hotkey_label: &'static str,
+    /// 適用ボタン。
+    pub apply: &'static str,
+    /// 無効化ボタン。
+    pub disable: &'static str,
+    /// 保存件数上限の札。
+    pub limit_label: &'static str,
+    /// 履歴を開くボタン。
+    pub open_history: &'static str,
+    /// 履歴を消去ボタン。
+    pub clear_history: &'static str,
     /// スタートメニューと置き場所の group の見出し。
     pub group_start: &'static str,
     /// `start-menu` のチェックボックス。
@@ -401,6 +471,15 @@ pub const WINDOW_EN: WindowText = WindowText {
     up: "Up",
     down: "Down",
     reset_order: "Reset order",
+    group_history: "History and system tray",
+    tray: "Keep in the system tray (start at sign-in)",
+    history: "Save a history of opened links",
+    hotkey_label: "Shortcut to open history",
+    apply: "Apply",
+    disable: "Disable",
+    limit_label: "Max entries",
+    open_history: "Open history",
+    clear_history: "Clear history",
     group_start: "Start menu and location",
     start_menu: "Link Picker (this settings window) in the Start menu",
     open_folder: "Open folder",
@@ -425,6 +504,15 @@ pub const WINDOW_JA: WindowText = WindowText {
     up: "上へ",
     down: "下へ",
     reset_order: "元の並びに戻す",
+    group_history: "履歴とトレイ",
+    tray: "システムトレイに常駐する (サインイン時に自動起動)",
+    history: "開いた URL の履歴を記録する",
+    hotkey_label: "履歴を開くショートカット",
+    apply: "適用",
+    disable: "無効",
+    limit_label: "保存件数上限",
+    open_history: "履歴を開く",
+    clear_history: "履歴を消去",
     group_start: "スタートメニューと置き場所",
     start_menu: "スタートメニューに Link Picker (この設定の窓) を置く",
     open_folder: "フォルダを開く",
@@ -520,6 +608,36 @@ pub fn start_menu_foreign(lang: Lang, target: &str) -> String {
         Lang::Ja => {
             format!("同じ名前の、link-picker のものでないショートカットがあります: {target}")
         }
+    }
+}
+
+/// link-picker のものでない自動起動の値があるときの、`tray` のチェックボックスの字。
+pub fn tray_foreign(lang: Lang, target: &str) -> String {
+    match lang {
+        Lang::En => format!("Another app's Run entry named LinkPicker is there: {target}"),
+        Lang::Ja => {
+            format!("LinkPicker という名前の他アプリの自動起動値があります: {target}")
+        }
+    }
+}
+
+/// 履歴件数の表示。
+pub fn history_count_line(lang: Lang, count: usize) -> String {
+    match lang {
+        Lang::En => format!("Saved: {count}"),
+        Lang::Ja => format!("現在の件数: {count} 件"),
+    }
+}
+
+/// トレイのショートカット登録が衝突しているときの知らせ。
+pub fn hotkey_conflict_note(lang: Lang, hotkey: &str) -> String {
+    match lang {
+        Lang::En => {
+            format!("{hotkey} is in use by another app. Choose another shortcut or disable it.")
+        }
+        Lang::Ja => format!(
+            "{hotkey} は他のアプリと衝突しています。別のショートカットに変えるか無効にしてください。"
+        ),
     }
 }
 

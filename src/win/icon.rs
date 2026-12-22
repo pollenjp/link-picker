@@ -2,8 +2,8 @@
 
 use windows::Win32::Foundation::HINSTANCE;
 use windows::Win32::UI::WindowsAndMessaging::{
-    GetSystemMetrics, HICON, IMAGE_ICON, LR_DEFAULTCOLOR, LR_SHARED, LoadImageW, SM_CXICON,
-    SM_CXSMICON, SM_CYICON, SM_CYSMICON,
+    GetSystemMetrics, HICON, IDI_APPLICATION, IMAGE_ICON, LR_DEFAULTCOLOR, LR_SHARED, LoadIconW,
+    LoadImageW, SM_CXICON, SM_CXSMICON, SM_CYICON, SM_CYSMICON,
 };
 use windows::core::PCWSTR;
 
@@ -32,4 +32,14 @@ pub fn load_app_icons(instance: HINSTANCE) -> (HICON, HICON) {
         }
     };
     (load(SM_CXICON, SM_CYICON), load(SM_CXSMICON, SM_CYSMICON))
+}
+
+/// トレイアイコン用の小さいアイコン。exe の resource ID 1 を試し、無ければ `IDI_APPLICATION` にフォールバックする。
+pub fn load_tray_icon(instance: HINSTANCE) -> HICON {
+    let (_, small) = load_app_icons(instance);
+    if !small.is_invalid() {
+        return small;
+    }
+    // SAFETY: システム既定の共有アイコンを読むだけ (解放不要)。
+    unsafe { LoadIconW(None, IDI_APPLICATION).unwrap_or_default() }
 }

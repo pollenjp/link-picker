@@ -14,6 +14,12 @@ pub const SINGLE_ARGUMENT: &str = "--single-argument";
 pub enum Command {
     /// 選ぶ窓を出して URL を開く。
     Pick(String),
+    /// 履歴ウィンドウを開く。
+    History,
+    /// システムトレイに常駐する。
+    Tray,
+    /// 常駐しているシステムトレイを終了する。
+    TrayQuit,
     /// 見つけたブラウザ・profile・desktop・窓を出す。
     List,
     /// 置いて登録する。
@@ -32,6 +38,12 @@ pub enum Command {
 
 /// 設定のスイッチ (最初の引数のときだけ効く)。
 pub const SETTINGS: &str = "--settings";
+/// 履歴ウィンドウのスイッチ。
+pub const HISTORY: &str = "--history";
+/// システムトレイ常駐のスイッチ。
+pub const TRAY: &str = "--tray";
+/// システムトレイ終了のスイッチ。
+pub const TRAY_QUIT: &str = "--tray-quit";
 
 /// 引数の誤り。
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -91,6 +103,9 @@ pub fn parse(args: &[String], raw_command_line: Option<&str>) -> Result<Command,
         return Ok(Command::Settings(args[1..].to_vec()));
     }
     let command = match first.as_str() {
+        "--history" | "history" => Command::History,
+        "--tray" => Command::Tray,
+        "--tray-quit" => Command::TrayQuit,
         "--list" | "list" => Command::List,
         "install" => Command::Install,
         "uninstall" => Command::Uninstall,
@@ -177,6 +192,10 @@ mod tests {
     #[test]
     fn parse_commands() {
         assert_eq!(parse(&args(&[]), None), Ok(Command::NoArgs));
+        assert_eq!(parse(&args(&["--history"]), None), Ok(Command::History));
+        assert_eq!(parse(&args(&["history"]), None), Ok(Command::History));
+        assert_eq!(parse(&args(&["--tray"]), None), Ok(Command::Tray));
+        assert_eq!(parse(&args(&["--tray-quit"]), None), Ok(Command::TrayQuit));
         assert_eq!(parse(&args(&["--list"]), None), Ok(Command::List));
         assert_eq!(parse(&args(&["list"]), None), Ok(Command::List));
         assert_eq!(parse(&args(&["install"]), None), Ok(Command::Install));

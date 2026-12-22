@@ -1,7 +1,7 @@
 //! HKCU に書く登録 (自分をブラウザとして載せる) のキーと値。
 
 use crate::browser::{exe_from_command, same_path};
-use crate::cli::SINGLE_ARGUMENT;
+use crate::cli::{SINGLE_ARGUMENT, TRAY};
 
 /// StartMenuInternet の下のキーの名前と、RegisteredApplications の値の名前。
 pub const APP_KEY: &str = "LinkPicker";
@@ -21,6 +21,10 @@ pub const REGISTERED_APPS_KEY: &str = r"Software\RegisteredApplications";
 pub const MSI_KEY: &str = r"Software\pollenjp\link-picker";
 /// MSI の置き場所 (`[INSTALLFOLDER]`。末尾に `\`) の値の名前。この値があれば、MSI で入れている。
 pub const MSI_INSTALL_DIR: &str = "InstallDir";
+/// サインイン時自動起動のキー (HKCU から)。
+pub const RUN_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
+/// サインイン時自動起動の値の名前。
+pub const RUN_VALUE: &str = APP_KEY;
 
 /// 書く値 1 つ。`name` が空なら既定の値。値はどれも REG_SZ。
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -45,6 +49,57 @@ pub fn open_command(exe: &str) -> Result<String, String> {
 /// URL なしで起こすコマンド (`"<exe>"`)。StartMenuInternet の `shell\open\command` に置く。
 pub fn launch_command(exe: &str) -> Result<String, String> {
     winquote::msvcrt::join(exe, std::iter::empty::<&str>()).map_err(|e| e.to_string())
+}
+
+/// トレイ常駐を起こすコマンド (`"<exe>" --tray`)。`HKCU\...\Run` の `LinkPicker` に置く。
+pub fn tray_command(exe: &str) -> Result<String, String> {
+    winquote::msvcrt::join(exe, [TRAY]).map_err(|e| e.to_string())
+}
+
+/// `HKCU\...\Run` の `LinkPicker` 値のようす。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum TrayRegState {
+    /// 値が無い。
+    Missing,
+    /// この exe を `--tray` で起こす。
+    Ok,
+    /// ほかの exe を `--tray` で起こす (その exe)。
+    OtherExe(String),
+    /// link-picker の `--tray` ではない別の値 (触らない)。
+    Foreign(String),
+}
+
+/// `Run` のコマンド文字列から `--tray` 起動の exe を取り出す (後ろが `--tray` のときだけ)。
+fn tray_exe_from_command(command: &str) -> Option<String> {
+    let s = command.trim();
+    let (exe, rest) = match s.strip_prefix('"') {
+        Some(after_open) => {
+            let end = after_open.find('"')?;
+            (&after_open[..end], after_open[end + 1..].trim())
+        }
+        None => {
+            let lower = s.to_ascii_lowercase();
+            let end = lower.find(".exe").map(|i| i + 4)?;
+            (&s[..end], s[end..].trim())
+        }
+    };
+    let exe = exe.trim();
+    if exe.is_empty() || !rest.eq_ignore_ascii_case(TRAY) {
+        return None;
+    }
+    Some(exe.to_string())
+}
+
+/// `HKCU\...\Run` の値から、トレイ自動起動のようすを決める。
+pub fn tray_reg_state(exe: &str, value: Option<&str>) -> TrayRegState {
+    let Some(raw) = value.map(str::trim).filter(|s| !s.is_empty()) else {
+        return TrayRegState::Missing;
+    };
+    match tray_exe_from_command(raw) {
+        Some(target) if same_path(&target, exe) => TrayRegState::Ok,
+        Some(target) => TrayRegState::OtherExe(target),
+        None => TrayRegState::Foreign(raw.to_string()),
+    }
 }
 
 /// 書く値の並び。exe のパスをコマンドにできなければ、そのわけ。
@@ -283,6 +338,30 @@ mod tests {
         assert_eq!(
             settings_uri(),
             "ms-settings:defaultapps?registeredAppUser=LinkPicker"
+        );
+    }
+
+    #[test]
+    fn tray_command_and_states() {
+        let cmd = tray_command(EXE).unwrap();
+        assert_eq!(
+            cmd,
+            r#""C:\Users\a b\AppData\Local\Programs\link-picker\link-picker.exe" --tray"#
+        );
+        assert_eq!(tray_reg_state(EXE, None), TrayRegState::Missing);
+        assert_eq!(tray_reg_state(EXE, Some("   ")), TrayRegState::Missing);
+        assert_eq!(tray_reg_state(EXE, Some(&cmd)), TrayRegState::Ok);
+        assert_eq!(
+            tray_reg_state(&EXE.to_uppercase(), Some(&cmd)),
+            TrayRegState::Ok
+        );
+        assert_eq!(
+            tray_reg_state(EXE, Some(r#""D:\old\link-picker.exe" --tray"#)),
+            TrayRegState::OtherExe(r"D:\old\link-picker.exe".to_string())
+        );
+        assert_eq!(
+            tray_reg_state(EXE, Some(r#""C:\other\app.exe" --minimized"#)),
+            TrayRegState::Foreign(r#""C:\other\app.exe" --minimized"#.to_string())
         );
     }
 }

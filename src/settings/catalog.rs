@@ -1,5 +1,7 @@
 //! 設定の一覧: 名前・値の読み・値の字 (設計 §4)。
 
+use crate::history::{DEFAULT_LIMIT, MAX_LIMIT, MIN_LIMIT};
+use crate::hotkey::HotkeySetting;
 use crate::model::same_id;
 
 /// `browser.<行>` の名前の頭。
@@ -12,6 +14,12 @@ pub enum Name {
     Lang,
     /// `remember-last`。
     RememberLast,
+    /// `history`。
+    History,
+    /// `history-limit`。
+    HistoryLimit,
+    /// `history-hotkey`。
+    HistoryHotkey,
     /// `browser.<行>` (行の名前)。
     Browser(String),
     /// `browser-order`。
@@ -22,6 +30,8 @@ pub enum Name {
     DefaultBrowser,
     /// `start-menu`。
     StartMenu,
+    /// `tray`。
+    Tray,
 }
 
 impl Name {
@@ -31,10 +41,14 @@ impl Name {
         Ok(match text {
             "lang" => Name::Lang,
             "remember-last" => Name::RememberLast,
+            "history" => Name::History,
+            "history-limit" => Name::HistoryLimit,
+            "history-hotkey" => Name::HistoryHotkey,
             "browser-order" => Name::BrowserOrder,
             "registered" => Name::Registered,
             "default-browser" => Name::DefaultBrowser,
             "start-menu" => Name::StartMenu,
+            "tray" => Name::Tray,
             other => match other.strip_prefix(BROWSER_PREFIX).map(str::trim) {
                 Some(id) if !id.is_empty() => Name::Browser(id.to_string()),
                 _ => return Err(Usage::UnknownName(other.to_string())),
@@ -47,11 +61,15 @@ impl Name {
         match self {
             Name::Lang => "lang".to_string(),
             Name::RememberLast => "remember-last".to_string(),
+            Name::History => "history".to_string(),
+            Name::HistoryLimit => "history-limit".to_string(),
+            Name::HistoryHotkey => "history-hotkey".to_string(),
             Name::Browser(id) => format!("{BROWSER_PREFIX}{id}"),
             Name::BrowserOrder => "browser-order".to_string(),
             Name::Registered => "registered".to_string(),
             Name::DefaultBrowser => "default-browser".to_string(),
             Name::StartMenu => "start-menu".to_string(),
+            Name::Tray => "tray".to_string(),
         }
     }
 
@@ -59,7 +77,13 @@ impl Name {
     pub fn is_file(&self) -> bool {
         matches!(
             self,
-            Name::Lang | Name::RememberLast | Name::Browser(_) | Name::BrowserOrder
+            Name::Lang
+                | Name::RememberLast
+                | Name::History
+                | Name::HistoryLimit
+                | Name::HistoryHotkey
+                | Name::Browser(_)
+                | Name::BrowserOrder
         )
     }
 
@@ -99,8 +123,12 @@ impl LangChoice {
 pub enum Want {
     /// `lang`。
     Lang(LangChoice),
-    /// `on` か `off` (`remember-last`・`browser.<行>`・`registered`・`default-browser`・`start-menu`)。
+    /// `on` か `off` (`remember-last`・`history`・`browser.<行>`・`registered`・`default-browser`・`start-menu`・`tray`)。
     On(bool),
+    /// `history-limit` (`1..=10000`)。
+    Limit(usize),
+    /// `history-hotkey`。
+    Hotkey(HotkeySetting),
     /// `browser-order` (空は `default`)。
     Order(Vec<String>),
 }
@@ -143,11 +171,23 @@ pub fn want(name: &Name, value: &str) -> Result<Want, Usage> {
             "default" => Ok(Want::Lang(LangChoice::Default)),
             _ => Err(bad()),
         },
-        Name::RememberLast | Name::Browser(_) => match v {
+        Name::RememberLast | Name::History | Name::Browser(_) => match v {
             "on" | "default" => Ok(Want::On(true)),
             "off" => Ok(Want::On(false)),
             _ => Err(bad()),
         },
+        Name::HistoryLimit => {
+            if v == "default" {
+                return Ok(Want::Limit(DEFAULT_LIMIT));
+            }
+            let n = v.parse::<usize>().map_err(|_| bad())?;
+            if (MIN_LIMIT..=MAX_LIMIT).contains(&n) {
+                Ok(Want::Limit(n))
+            } else {
+                Err(bad())
+            }
+        }
+        Name::HistoryHotkey => HotkeySetting::parse(v).map(Want::Hotkey).ok_or_else(bad),
         Name::BrowserOrder => {
             if v == "default" {
                 return Ok(Want::Order(Vec::new()));
@@ -159,7 +199,7 @@ pub fn want(name: &Name, value: &str) -> Result<Want, Usage> {
                 Ok(Want::Order(list))
             }
         }
-        Name::Registered | Name::DefaultBrowser | Name::StartMenu => match v {
+        Name::Registered | Name::DefaultBrowser | Name::StartMenu | Name::Tray => match v {
             "on" => Ok(Want::On(true)),
             "off" => Ok(Want::On(false)),
             _ => Err(bad()),
@@ -202,6 +242,8 @@ pub fn want_text(want: &Want) -> String {
         Want::Lang(choice) => choice.code().to_string(),
         Want::On(true) => "on".to_string(),
         Want::On(false) => "off".to_string(),
+        Want::Limit(n) => n.to_string(),
+        Want::Hotkey(hk) => hk.canonical(),
         Want::Order(order) => order_text(order),
     }
 }
@@ -229,16 +271,20 @@ mod tests {
         for name in [
             Name::Lang,
             Name::RememberLast,
+            Name::History,
+            Name::HistoryLimit,
+            Name::HistoryHotkey,
             Name::Browser("edge/Default".into()),
             Name::BrowserOrder,
             Name::Registered,
             Name::DefaultBrowser,
             Name::StartMenu,
+            Name::Tray,
         ] {
             assert_eq!(Name::parse(&name.text()), Ok(name.clone()));
         }
         assert!(Name::Browser("A/b".into()).same(&Name::Browser("a/B".into())));
-        assert!(Name::Lang.is_file() && !Name::Registered.is_file());
+        assert!(Name::Lang.is_file() && Name::History.is_file() && !Name::Tray.is_file());
     }
 
     #[test]
@@ -275,6 +321,43 @@ mod tests {
             Err(Usage::ReadOnly("default-browser".into()))
         );
         assert_eq!(settable(&Name::StartMenu), Ok(()));
+        assert_eq!(settable(&Name::Tray), Ok(()));
+        assert_eq!(want(&Name::History, "default"), Ok(Want::On(true)));
+        assert_eq!(want(&Name::History, "off"), Ok(Want::On(false)));
+        assert_eq!(
+            want(&Name::HistoryLimit, "default"),
+            Ok(Want::Limit(DEFAULT_LIMIT))
+        );
+        assert_eq!(want(&Name::HistoryLimit, "100"), Ok(Want::Limit(100)));
+        assert!(matches!(
+            want(&Name::HistoryLimit, "0"),
+            Err(Usage::BadValue { .. })
+        ));
+        assert!(matches!(
+            want(&Name::HistoryLimit, "10001"),
+            Err(Usage::BadValue { .. })
+        ));
+        assert_eq!(
+            want(&Name::HistoryHotkey, "off"),
+            Ok(Want::Hotkey(HotkeySetting::Off))
+        );
+        assert_eq!(
+            want(&Name::HistoryHotkey, "default"),
+            Ok(Want::Hotkey(HotkeySetting::default()))
+        );
+        assert_eq!(
+            want_text(&want(&Name::HistoryHotkey, "win+alt+h").unwrap()),
+            "Alt+Win+H"
+        );
+        assert!(matches!(
+            want(&Name::HistoryHotkey, "H"),
+            Err(Usage::BadValue { .. })
+        ));
+        assert_eq!(want(&Name::Tray, "on"), Ok(Want::On(true)));
+        assert!(matches!(
+            want(&Name::Tray, "default"),
+            Err(Usage::BadValue { .. })
+        ));
     }
 
     #[test]

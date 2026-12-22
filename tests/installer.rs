@@ -6,7 +6,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 use link_picker::register::{
-    CLASS_KEY, CLIENT_KEY, DISPLAY_NAME, MSI_INSTALL_DIR, MSI_KEY, registration,
+    CLASS_KEY, CLIENT_KEY, DISPLAY_NAME, MSI_INSTALL_DIR, MSI_KEY, RUN_KEY, registration,
 };
 use link_picker::shortcut;
 
@@ -189,6 +189,12 @@ fn only_the_user_s_registry_and_folders() {
         for element in elements(&xml, tag) {
             assert_eq!(element["Root"], "HKCU", "<{tag}> {element:?}");
         }
+    }
+    for element in elements(&xml, "RemoveRegistryKey") {
+        assert!(
+            !element["Key"].eq_ignore_ascii_case(RUN_KEY),
+            "must never remove the entire HKCU\\...\\Run key: {element:?}"
+        );
     }
     let allowed = BTreeSet::from([
         "TARGETDIR",

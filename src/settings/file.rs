@@ -5,6 +5,8 @@
 
 use serde_json::{Map, Value};
 
+use crate::history::{DEFAULT_LIMIT, MAX_LIMIT, MIN_LIMIT};
+use crate::hotkey::HotkeySetting;
 use crate::model::same_id;
 use crate::settings::catalog::LangChoice;
 use crate::text::Lang;
@@ -13,6 +15,12 @@ use crate::text::Lang;
 pub const LANG: &str = "lang";
 /// フィールドの名前。
 pub const REMEMBER_LAST: &str = "rememberLast";
+/// フィールドの名前。
+pub const HISTORY: &str = "history";
+/// フィールドの名前。
+pub const HISTORY_LIMIT: &str = "historyLimit";
+/// フィールドの名前。
+pub const HISTORY_HOTKEY: &str = "historyHotkey";
 /// フィールドの名前。
 pub const HIDDEN: &str = "hidden";
 /// フィールドの名前。
@@ -25,6 +33,12 @@ pub struct Prefs {
     pub lang: LangChoice,
     /// `remember-last`。
     pub remember_last: bool,
+    /// `history` (開いたページの履歴を記録するか)。
+    pub history: bool,
+    /// `history-limit` (保存件数上限)。
+    pub history_limit: usize,
+    /// `history-hotkey` (履歴を開くグローバルショートカット)。
+    pub history_hotkey: HotkeySetting,
     /// 選ぶ窓に出さない行。
     pub hidden: Vec<String>,
     /// 行の並び (空は今の並び)。
@@ -36,6 +50,9 @@ impl Default for Prefs {
         Prefs {
             lang: LangChoice::Default,
             remember_last: true,
+            history: true,
+            history_limit: DEFAULT_LIMIT,
+            history_hotkey: HotkeySetting::default(),
             hidden: Vec::new(),
             order: Vec::new(),
         }
@@ -91,6 +108,28 @@ pub fn parse(text: Option<&str>) -> Parsed {
             None => parsed.ignored.push((REMEMBER_LAST, v.to_string())),
         }
     }
+    if let Some(v) = obj.get(HISTORY) {
+        match v.as_bool() {
+            Some(b) => prefs.history = b,
+            None => parsed.ignored.push((HISTORY, v.to_string())),
+        }
+    }
+    if let Some(v) = obj.get(HISTORY_LIMIT) {
+        let valid = v
+            .as_u64()
+            .and_then(|n| usize::try_from(n).ok())
+            .filter(|n| (MIN_LIMIT..=MAX_LIMIT).contains(n));
+        match valid {
+            Some(n) => prefs.history_limit = n,
+            None => parsed.ignored.push((HISTORY_LIMIT, v.to_string())),
+        }
+    }
+    if let Some(v) = obj.get(HISTORY_HOTKEY) {
+        match v.as_str().and_then(HotkeySetting::parse_json_value) {
+            Some(hk) => prefs.history_hotkey = hk,
+            None => parsed.ignored.push((HISTORY_HOTKEY, v.to_string())),
+        }
+    }
     for (field, list) in [(HIDDEN, &mut prefs.hidden), (ORDER, &mut prefs.order)] {
         if let Some(v) = obj.get(field) {
             match string_list(v) {
@@ -131,6 +170,27 @@ pub fn render(old: Option<&str>, prefs: &Prefs) -> String {
         obj.remove(REMEMBER_LAST);
     } else {
         obj.insert(REMEMBER_LAST.into(), Value::from(false));
+    }
+    if prefs.history {
+        obj.remove(HISTORY);
+    } else {
+        obj.insert(HISTORY.into(), Value::from(false));
+    }
+    if prefs.history_limit == DEFAULT_LIMIT {
+        obj.remove(HISTORY_LIMIT);
+    } else {
+        obj.insert(
+            HISTORY_LIMIT.into(),
+            Value::from(prefs.history_limit as u64),
+        );
+    }
+    if prefs.history_hotkey.is_default() {
+        obj.remove(HISTORY_HOTKEY);
+    } else {
+        obj.insert(
+            HISTORY_HOTKEY.into(),
+            Value::from(prefs.history_hotkey.canonical()),
+        );
     }
     for (field, list) in [(HIDDEN, &prefs.hidden), (ORDER, &prefs.order)] {
         if list.is_empty() {
@@ -217,6 +277,7 @@ mod tests {
             order: vec!["edge/Default".into()],
             remember_last: false,
             lang: LangChoice::Default,
+            ..Prefs::default()
         };
         let text = render(Some("[broken"), &prefs);
         let v: Value = serde_json::from_str(&text).unwrap();
@@ -243,5 +304,38 @@ mod tests {
         assert_eq!(resolve_lang(LangChoice::Ja, Lang::En), Lang::Ja);
         assert_eq!(resolve_lang(LangChoice::Default, Lang::Ja), Lang::Ja);
         assert_eq!(resolve_lang(LangChoice::Default, Lang::En), Lang::En);
+    }
+
+    #[test]
+    fn history_fields_roundtrip_and_validation() {
+        let p = parse(Some(
+            r#"{"history":false,"historyLimit":250,"historyHotkey":"win+alt+h"}"#,
+        ));
+        assert!(!p.prefs.history);
+        assert_eq!(p.prefs.history_limit, 250);
+        assert_eq!(p.prefs.history_hotkey.canonical(), "Alt+Win+H");
+        assert!(p.ignored.is_empty());
+
+        let text = render(None, &p.prefs);
+        let v: Value = serde_json::from_str(&text).unwrap();
+        assert_eq!(v[HISTORY], false);
+        assert_eq!(v[HISTORY_LIMIT], 250);
+        assert_eq!(v[HISTORY_HOTKEY], "Alt+Win+H");
+        assert_eq!(parse(Some(&text)).prefs, p.prefs);
+
+        // Defaults are omitted
+        let def_text = render(Some(&text), &Prefs::default());
+        let def_v: Value = serde_json::from_str(&def_text).unwrap();
+        assert!(def_v.get(HISTORY).is_none());
+        assert!(def_v.get(HISTORY_LIMIT).is_none());
+        assert!(def_v.get(HISTORY_HOTKEY).is_none());
+
+        // Invalid values are ignored
+        let bad = parse(Some(
+            r#"{"history":"yes","historyLimit":0,"historyHotkey":"H"}"#,
+        ));
+        assert_eq!(bad.prefs, Prefs::default());
+        let fields: Vec<&str> = bad.ignored.iter().map(|(f, _)| *f).collect();
+        assert_eq!(fields, [HISTORY, HISTORY_LIMIT, HISTORY_HOTKEY]);
     }
 }
