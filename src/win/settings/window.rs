@@ -30,25 +30,27 @@ use windows::Win32::UI::WindowsAndMessaging::{
     BM_GETCHECK, BM_SETCHECK, BN_CLICKED, BS_AUTOCHECKBOX, BS_GROUPBOX, BS_PUSHBUTTON,
     CB_ADDSTRING, CB_GETCURSEL, CB_RESETCONTENT, CB_SETCURSEL, CBN_SELCHANGE, CBS_DROPDOWNLIST,
     CREATESTRUCTW, CS_HREDRAW, CS_VREDRAW, CreateWindowExW, DefWindowProcW, DestroyWindow,
-    DispatchMessageW, FindWindowW, GWLP_USERDATA, GetCursorPos, GetMessageW, GetParent,
-    GetWindowLongPtrW, GetWindowRect, GetWindowTextLengthW, GetWindowTextW, HMENU, IDC_ARROW,
-    IsDialogMessageW, IsIconic, IsWindowVisible, LoadCursorW, MSG, MoveWindow, NONCLIENTMETRICSW,
-    PostMessageW, PostQuitMessage, RegisterClassExW, SPI_GETNONCLIENTMETRICS, SW_RESTORE,
-    SW_SHOWNORMAL, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOZORDER, SendMessageW, SetForegroundWindow,
-    SetWindowLongPtrW, SetWindowPos, SetWindowTextW, ShowWindow, TranslateMessage, WA_INACTIVE,
-    WINDOW_EX_STYLE, WINDOW_STYLE, WM_ACTIVATE, WM_APP, WM_CLOSE, WM_COMMAND, WM_DESTROY,
-    WM_DPICHANGED, WM_NCCREATE, WM_NEXTDLGCTL, WM_NOTIFY, WM_SETFONT, WNDCLASSEXW, WS_CAPTION,
-    WS_CHILD, WS_EX_CLIENTEDGE, WS_EX_CONTROLPARENT, WS_GROUP, WS_MINIMIZEBOX, WS_OVERLAPPED,
-    WS_SYSMENU, WS_TABSTOP, WS_VISIBLE, WS_VSCROLL,
+    DispatchMessageW, ES_AUTOHSCROLL, FindWindowW, GWLP_USERDATA, GetCursorPos, GetMessageW,
+    GetParent, GetWindowLongPtrW, GetWindowRect, GetWindowTextLengthW, GetWindowTextW, HMENU,
+    IDC_ARROW, IsDialogMessageW, IsIconic, IsWindowVisible, LoadCursorW, MSG, MoveWindow,
+    NONCLIENTMETRICSW, PostMessageW, PostQuitMessage, RegisterClassExW, SPI_GETNONCLIENTMETRICS,
+    SW_RESTORE, SW_SHOWNORMAL, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOZORDER, SendMessageW,
+    SetForegroundWindow, SetWindowLongPtrW, SetWindowPos, SetWindowTextW, ShowWindow,
+    TranslateMessage, WA_INACTIVE, WINDOW_EX_STYLE, WINDOW_STYLE, WM_ACTIVATE, WM_APP, WM_CLOSE,
+    WM_COMMAND, WM_DESTROY, WM_DPICHANGED, WM_NCCREATE, WM_NEXTDLGCTL, WM_NOTIFY, WM_SETFONT,
+    WNDCLASSEXW, WS_CAPTION, WS_CHILD, WS_EX_CLIENTEDGE, WS_EX_CONTROLPARENT, WS_GROUP,
+    WS_MINIMIZEBOX, WS_OVERLAPPED, WS_SYSMENU, WS_TABSTOP, WS_VISIBLE, WS_VSCROLL,
 };
 use windows::core::{HSTRING, PCWSTR, PWSTR, w};
 
 use super::super::icon::load_app_icons;
 use super::super::lang::ui_lang;
+use super::super::tray::{self, HotkeyStatus};
 use super::super::vdesk::Com;
 use super::super::{console, mutex};
 use super::{VERSION, WinSystem};
-use crate::settings::catalog::{LangChoice, Name, Want};
+use crate::hotkey::HotkeySetting;
+use crate::settings::catalog::{self, LangChoice, Name, Want};
 use crate::settings::engine::{self, Change, Ctx, RowItem, State};
 use crate::text::Lang;
 use crate::text::settings as text;
@@ -97,6 +99,20 @@ const ID_GRP_START: i32 = 140;
 const ID_START_MENU: i32 = 141;
 const ID_VERSION: i32 = 142;
 const ID_OPEN_FOLDER: i32 = 143;
+const ID_GRP_HISTORY: i32 = 160;
+const ID_TRAY: i32 = 161;
+const ID_HISTORY: i32 = 162;
+const ID_HOTKEY_LABEL: i32 = 163;
+const ID_HOTKEY_EDIT: i32 = 164;
+const ID_HOTKEY_APPLY: i32 = 165;
+const ID_HOTKEY_DISABLE: i32 = 166;
+const ID_HOTKEY_NOTE: i32 = 167;
+const ID_LIMIT_LABEL: i32 = 168;
+const ID_LIMIT_EDIT: i32 = 169;
+const ID_LIMIT_APPLY: i32 = 170;
+const ID_HISTORY_COUNT: i32 = 171;
+const ID_OPEN_HISTORY: i32 = 172;
+const ID_CLEAR_HISTORY: i32 = 173;
 const ID_STATUS: i32 = 150;
 
 #[derive(Clone, Copy, Default)]
@@ -120,6 +136,20 @@ struct Controls {
     up: HWND,
     down: HWND,
     reset_order: HWND,
+    grp_history: HWND,
+    tray: HWND,
+    history: HWND,
+    hotkey_label: HWND,
+    hotkey_edit: HWND,
+    hotkey_apply: HWND,
+    hotkey_disable: HWND,
+    hotkey_note: HWND,
+    limit_label: HWND,
+    limit_edit: HWND,
+    limit_apply: HWND,
+    history_count: HWND,
+    open_history: HWND,
+    clear_history: HWND,
     grp_start: HWND,
     start_menu: HWND,
     version: HWND,
@@ -129,7 +159,7 @@ struct Controls {
 }
 
 impl Controls {
-    fn all(&self) -> [HWND; 25] {
+    fn all(&self) -> [HWND; 39] {
         [
             self.grp_reg,
             self.reg_line,
@@ -150,6 +180,20 @@ impl Controls {
             self.up,
             self.down,
             self.reset_order,
+            self.grp_history,
+            self.tray,
+            self.history,
+            self.hotkey_label,
+            self.hotkey_edit,
+            self.hotkey_apply,
+            self.hotkey_disable,
+            self.hotkey_note,
+            self.limit_label,
+            self.limit_edit,
+            self.limit_apply,
+            self.history_count,
+            self.open_history,
+            self.clear_history,
             self.grp_start,
             self.start_menu,
             self.version,
@@ -379,7 +423,7 @@ fn layout(app: &App, dpi: u32) -> (i32, i32) {
         .unwrap_or(s(84));
     let list_w = iw - col_w - s(8);
     let item_h = line + s(8);
-    let shown_rows = app.rows.borrow().len().clamp(4, 8) as i32;
+    let shown_rows = app.rows.borrow().len().clamp(3, 6) as i32;
     let list_h = (shown_rows * item_h + s(6)).max(3 * bh + 2 * s(6));
     place(c.rows, ix, y, list_w, list_h);
     let bx = ix + list_w + s(8);
@@ -390,6 +434,58 @@ fn layout(app: &App, dpi: u32) -> (i32, i32) {
     send(c.rows, LVM_SETCOLUMNWIDTH, 0, -2);
     y += list_h + pad;
     place(c.grp_rows, gx, top, gw, y - top);
+    y += gap;
+    // 履歴とトレイ
+    let top = y;
+    y += cap;
+    place(c.tray, ix, y, iw, line + s(6));
+    y += line + s(8);
+    place(c.history, ix, y, iw, line + s(6));
+    y += line + s(8);
+    let edit_h = line + s(8);
+    let hlw = measure(hwnd, font, &window_text(c.hotkey_label), 0, false).0;
+    let haw = button_w(c.hotkey_apply);
+    let hdw = button_w(c.hotkey_disable);
+    let hew = s(150);
+    place(c.hotkey_label, ix, y + (bh - line) / 2, hlw, line);
+    let mut hx = ix + hlw + s(8);
+    place(c.hotkey_edit, hx, y + (bh - edit_h) / 2, hew, edit_h);
+    hx += hew + s(6);
+    place(c.hotkey_apply, hx, y, haw, bh);
+    hx += haw + s(6);
+    place(c.hotkey_disable, hx, y, hdw, bh);
+    y += bh + s(4);
+    let note_text = window_text(c.hotkey_note);
+    if note_text.is_empty() {
+        place(c.hotkey_note, ix, y, iw, 0);
+    } else {
+        let nh = measure(hwnd, font, &note_text, iw, true).1;
+        place(c.hotkey_note, ix, y, iw, nh);
+        y += nh + s(6);
+    }
+    let llw = measure(hwnd, font, &window_text(c.limit_label), 0, false).0;
+    let law = button_w(c.limit_apply);
+    let lew = s(76);
+    place(c.limit_label, ix, y + (bh - line) / 2, llw, line);
+    let mut lx = ix + llw + s(8);
+    place(c.limit_edit, lx, y + (bh - edit_h) / 2, lew, edit_h);
+    lx += lew + s(6);
+    place(c.limit_apply, lx, y, law, bh);
+    lx += law + s(12);
+    place(
+        c.history_count,
+        lx,
+        y + (bh - line) / 2,
+        (ix + iw - lx).max(s(60)),
+        line,
+    );
+    y += bh + s(8);
+    let ohw = button_w(c.open_history);
+    let chw = button_w(c.clear_history);
+    place(c.open_history, ix, y, ohw, bh);
+    place(c.clear_history, ix + ohw + s(8), y, chw, bh);
+    y += bh + pad;
+    place(c.grp_history, gx, top, gw, y - top);
     y += gap;
     // スタートメニューと置き場所
     let top = y;
@@ -465,6 +561,15 @@ fn apply_texts(app: &App) {
         (c.up, t.up),
         (c.down, t.down),
         (c.reset_order, t.reset_order),
+        (c.grp_history, t.group_history),
+        (c.history, t.history),
+        (c.hotkey_label, t.hotkey_label),
+        (c.hotkey_apply, t.apply),
+        (c.hotkey_disable, t.disable),
+        (c.limit_label, t.limit_label),
+        (c.limit_apply, t.apply),
+        (c.open_history, t.open_history),
+        (c.clear_history, t.clear_history),
         (c.grp_start, t.group_start),
         (c.open_folder, t.open_folder),
         (c.close, t.close),
@@ -540,17 +645,22 @@ fn refresh(app: &App) {
     let lang = app.lang.get();
     let t = text::window(lang);
     let c = app.controls.get();
-    let (reg, default, lang_item, remember, start, info, rows) = app.with_ctx(|ctx| {
-        (
-            engine::get(ctx, &Name::Registered),
-            engine::get(ctx, &Name::DefaultBrowser),
-            engine::get(ctx, &Name::Lang),
-            engine::get(ctx, &Name::RememberLast),
-            engine::get(ctx, &Name::StartMenu),
-            engine::info(ctx),
-            engine::rows(ctx),
-        )
-    });
+    let (reg, default, lang_item, remember, history, limit, hotkey, tray_item, start, info, rows) =
+        app.with_ctx(|ctx| {
+            (
+                engine::get(ctx, &Name::Registered),
+                engine::get(ctx, &Name::DefaultBrowser),
+                engine::get(ctx, &Name::Lang),
+                engine::get(ctx, &Name::RememberLast),
+                engine::get(ctx, &Name::History),
+                engine::get(ctx, &Name::HistoryLimit),
+                engine::get(ctx, &Name::HistoryHotkey),
+                engine::get(ctx, &Name::Tray),
+                engine::get(ctx, &Name::StartMenu),
+                engine::info(ctx),
+                engine::rows(ctx),
+            )
+        });
     set_text(c.reg_line, &text::registration_line(lang, &reg));
     set_text(c.default_line, &text::default_line(lang, &default));
     let registered = reg.state != State::Missing;
@@ -577,6 +687,44 @@ fn refresh(app: &App) {
     enable(c.up, selected.is_some_and(|i| i > 0));
     enable(c.down, selected.is_some_and(|i| i + 1 < rows.len()));
     *app.rows.borrow_mut() = rows;
+    match &tray_item.state {
+        State::Foreign(target) => {
+            set_text(c.tray, &text::tray_foreign(lang, target));
+            set_check(c.tray, false);
+            enable(c.tray, false);
+        }
+        _ => {
+            set_text(c.tray, t.tray);
+            set_check(c.tray, tray_item.value.as_deref() == Some("on"));
+            enable(c.tray, true);
+        }
+    }
+    set_check(c.history, history.value.as_deref() != Some("off"));
+    // 編集中の入力欄は上書きしない (フォーカスが無いときだけ最新値を映す)
+    // SAFETY: フォーカスを読むだけ。
+    let focus = unsafe { GetFocus() };
+    let hotkey_text = hotkey.value.as_deref().unwrap_or("Ctrl+Alt+H");
+    if focus != c.hotkey_edit {
+        set_text(c.hotkey_edit, hotkey_text);
+    }
+    if focus != c.limit_edit {
+        set_text(c.limit_edit, limit.value.as_deref().unwrap_or("500"));
+    }
+    let conflict = std::env::var_os(super::super::reg::TEST_REGISTRY).is_none()
+        && tray::query_hotkey_status() == HotkeyStatus::Conflict;
+    if conflict && hotkey_text != "off" {
+        set_text(
+            c.hotkey_note,
+            &text::hotkey_conflict_note(lang, hotkey_text),
+        );
+    } else {
+        set_text(c.hotkey_note, "");
+    }
+    set_text(
+        c.history_count,
+        &text::history_count_line(lang, info.history_count),
+    );
+    enable(c.clear_history, info.history_count > 0);
     match &start.state {
         State::Foreign(target) => {
             set_text(c.start_menu, &text::start_menu_foreign(lang, target));
@@ -678,6 +826,25 @@ fn on_command(app: &App, wparam: WPARAM) {
         ID_UP => move_row(app, false),
         ID_DOWN => move_row(app, true),
         ID_RESET_ORDER => set_one(app, Name::BrowserOrder, Want::Order(Vec::new())),
+        ID_TRAY => set_one(app, Name::Tray, Want::On(is_checked(c.tray))),
+        ID_HISTORY => set_one(app, Name::History, Want::On(is_checked(c.history))),
+        ID_HOTKEY_APPLY => {
+            let raw = window_text(c.hotkey_edit);
+            match catalog::want(&Name::HistoryHotkey, &raw) {
+                Ok(w) => set_one(app, Name::HistoryHotkey, w),
+                Err(u) => set_text(c.status, &text::usage_error(app.lang.get(), &u)),
+            }
+        }
+        ID_HOTKEY_DISABLE => set_one(app, Name::HistoryHotkey, Want::Hotkey(HotkeySetting::Off)),
+        ID_LIMIT_APPLY => {
+            let raw = window_text(c.limit_edit);
+            match catalog::want(&Name::HistoryLimit, &raw) {
+                Ok(w) => set_one(app, Name::HistoryLimit, w),
+                Err(u) => set_text(c.status, &text::usage_error(app.lang.get(), &u)),
+            }
+        }
+        ID_OPEN_HISTORY => act(app, engine::open_history),
+        ID_CLEAR_HISTORY => act(app, engine::clear_history),
         ID_START_MENU => set_one(app, Name::StartMenu, Want::On(is_checked(c.start_menu))),
         ID_OPEN_FOLDER => act(app, engine::open_folder),
         _ => {}
@@ -888,6 +1055,29 @@ fn create_controls(hwnd: HWND, instance: HINSTANCE) -> windows::core::Result<Con
         up: child(bt, first_button, none, ID_UP)?,
         down: child(bt, button, none, ID_DOWN)?,
         reset_order: child(bt, button, none, ID_RESET_ORDER)?,
+        tray: child(bt, check, none, ID_TRAY)?,
+        history: child(bt, check, none, ID_HISTORY)?,
+        hotkey_label: child(st, label, none, ID_HOTKEY_LABEL)?,
+        hotkey_edit: child(
+            w!("EDIT"),
+            WINDOW_STYLE(ES_AUTOHSCROLL as u32) | WS_TABSTOP | WS_GROUP,
+            WS_EX_CLIENTEDGE,
+            ID_HOTKEY_EDIT,
+        )?,
+        hotkey_apply: child(bt, button, none, ID_HOTKEY_APPLY)?,
+        hotkey_disable: child(bt, button, none, ID_HOTKEY_DISABLE)?,
+        hotkey_note: child(st, wrap, none, ID_HOTKEY_NOTE)?,
+        limit_label: child(st, label, none, ID_LIMIT_LABEL)?,
+        limit_edit: child(
+            w!("EDIT"),
+            WINDOW_STYLE(ES_AUTOHSCROLL as u32) | WS_TABSTOP | WS_GROUP,
+            WS_EX_CLIENTEDGE,
+            ID_LIMIT_EDIT,
+        )?,
+        limit_apply: child(bt, button, none, ID_LIMIT_APPLY)?,
+        history_count: child(st, label, none, ID_HISTORY_COUNT)?,
+        open_history: child(bt, first_button, none, ID_OPEN_HISTORY)?,
+        clear_history: child(bt, button, none, ID_CLEAR_HISTORY)?,
         start_menu: child(bt, check, none, ID_START_MENU)?,
         version: child(
             st,
@@ -904,6 +1094,7 @@ fn create_controls(hwnd: HWND, instance: HINSTANCE) -> windows::core::Result<Con
     c.grp_lang = child(bt, group, none, ID_GRP_LANG)?;
     c.grp_last = child(bt, group, none, ID_GRP_LAST)?;
     c.grp_rows = child(bt, group, none, ID_GRP_ROWS)?;
+    c.grp_history = child(bt, group, none, ID_GRP_HISTORY)?;
     c.grp_start = child(bt, group, none, ID_GRP_START)?;
     let ex = LVS_EX_CHECKBOXES | LVS_EX_FULLROWSELECT | LVS_EX_DOUBLEBUFFER;
     send(

@@ -254,6 +254,31 @@ pub fn open(req: &Request<'_>) -> Result<(), String> {
     result
 }
 
+/// 履歴ウィンドウの `Shift+Enter` 用: 今の仮想デスクトップで指定したブラウザ・profile を直接開く。
+pub fn open_in_current_desktop(
+    lang: Lang,
+    owner: HWND,
+    url: &str,
+    browser: &Browser,
+    profile: Option<&Profile>,
+    vdm: Option<&Vdm>,
+) -> Result<(), String> {
+    let start = vdm
+        .and_then(|v| v.desktop_of(owner))
+        .or_else(reg::current_desktop);
+    open(&Request {
+        lang,
+        picker: owner,
+        url,
+        browser,
+        profile,
+        target: None,
+        desktops: &[],
+        start,
+        vdm,
+    })
+}
+
 fn open_hidden(req: &Request<'_>) -> Result<(), String> {
     let here = match req.target {
         Some(target) => {

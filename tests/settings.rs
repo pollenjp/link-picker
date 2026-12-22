@@ -90,6 +90,10 @@ impl Sandbox {
         self.appdata().join("link-picker").join("state.json")
     }
 
+    fn history_path(&self) -> PathBuf {
+        self.appdata().join("link-picker").join("history.json")
+    }
+
     fn shortcut_path(&self) -> PathBuf {
         self.appdata()
             .join(r"Microsoft\Windows\Start Menu\Programs")
@@ -461,11 +465,139 @@ fn list_json_shape() {
         "default-browser",
         "lang",
         "remember-last",
+        "history",
+        "history-limit",
+        "history-hotkey",
         "browser-order",
         "start-menu",
+        "tray",
     ] {
         assert!(names.contains(&name), "{name}: {names:?}");
     }
+    assert_eq!(v["info"]["historyCount"], 0);
+}
+
+#[test]
+fn history_and_hotkey_settings_roundtrip() {
+    let s = Sandbox::new("history-settings");
+    assert_eq!(get(&s, "history"), "on");
+    assert_eq!(get(&s, "history-limit"), "500");
+    assert_eq!(get(&s, "history-hotkey"), "Ctrl+Alt+H");
+
+    let (code, out) = s.run(&[
+        "--settings",
+        "set",
+        "history=off",
+        "history-limit=200",
+        "history-hotkey=win+alt+h",
+    ]);
+    assert_eq!(code, 0, "{out}");
+    assert_eq!(s.settings()["history"], false);
+    assert_eq!(s.settings()["historyLimit"], 200);
+    assert_eq!(s.settings()["historyHotkey"], "Alt+Win+H");
+    assert_eq!(
+        s.run(&[
+            "--settings",
+            "check",
+            "history=off",
+            "history-limit=200",
+            "history-hotkey=Alt+Win+H",
+        ])
+        .0,
+        0
+    );
+
+    let (code, out) = s.run(&[
+        "--settings",
+        "set",
+        "history=default",
+        "history-limit=default",
+        "history-hotkey=default",
+    ]);
+    assert_eq!(code, 0, "{out}");
+    assert!(s.settings().get("history").is_none());
+    assert!(s.settings().get("historyLimit").is_none());
+    assert!(s.settings().get("historyHotkey").is_none());
+
+    // Invalid values exit 2
+    assert_eq!(s.run(&["--settings", "set", "history-limit", "0"]).0, 2);
+    assert_eq!(s.run(&["--settings", "set", "history-hotkey", "H"]).0, 2);
+}
+
+#[test]
+fn clear_history_removes_file() {
+    let s = Sandbox::new("clear-history");
+    std::fs::write(
+        s.history_path(),
+        r#"{"v":1,"entries":[{"openedAt":"2026-12-22T09:50:12Z","url":"https://example.com/","browserId":"chrome/Default","browserExe":"C:\\chrome.exe","profile":"Default","browserLabel":"Google Chrome · Home","desktopName":null}]}"#,
+    )
+    .unwrap();
+    let (code, out) = s.run(&["--settings", "clear-history"]);
+    assert_eq!(code, 0, "{out}");
+    assert!(out.contains("cleared the link history"), "{out}");
+    assert!(!s.history_path().exists());
+    let (code, out) = s.run(&["--settings", "clear-history"]);
+    assert_eq!(code, 0, "{out}");
+    assert!(out.contains("already empty"), "{out}");
+}
+
+#[test]
+fn tray_run_on_off_and_foreign() {
+    let s = Sandbox::new("tray");
+    let run_key = r"Software\Microsoft\Windows\CurrentVersion\Run";
+    assert_eq!(get(&s, "tray"), "off");
+    let (code, out) = s.run(&["--settings", "set", "tray", "on"]);
+    assert_eq!(code, 0, "{out}");
+    let val = s
+        .reg_value(run_key, "LinkPicker")
+        .expect("Run value written under test key");
+    assert!(val.contains("--tray"), "{val}");
+    assert_eq!(s.run(&["--settings", "check", "tray=on"]).0, 0);
+
+    let (code, out) = s.run(&["--settings", "set", "tray", "off"]);
+    assert_eq!(code, 0, "{out}");
+    assert_eq!(s.reg_value(run_key, "LinkPicker"), None);
+    assert_eq!(s.run(&["--settings", "check", "tray=off"]).0, 0);
+
+    // Foreign Run value is never overwritten or removed
+    CURRENT_USER
+        .create(format!(r"{}\{run_key}", s.registry))
+        .unwrap()
+        .set_string("LinkPicker", r#""C:\other\app.exe" --bg"#)
+        .unwrap();
+    let (code, out) = s.run(&["--settings", "set", "tray", "on"]);
+    assert_eq!(code, 1, "{out}");
+    let (code, out) = s.run(&["--settings", "set", "tray", "off"]);
+    assert_eq!(code, 0, "{out}");
+    assert_eq!(
+        s.reg_value(run_key, "LinkPicker").as_deref(),
+        Some(r#""C:\other\app.exe" --bg"#)
+    );
+}
+
+#[test]
+fn uninstall_cleans_tray_run_value() {
+    let s = Sandbox::new("uninstall-tray");
+    let run_key = r"Software\Microsoft\Windows\CurrentVersion\Run";
+    assert_eq!(s.run(&["install"]).0, 0);
+    let installed = s
+        .localappdata()
+        .join(r"Programs\link-picker\link-picker.exe");
+    assert_eq!(
+        s.run_exe(&installed, &["--settings", "set", "tray", "on"])
+            .0,
+        0
+    );
+    assert!(s.reg_value(run_key, "LinkPicker").is_some());
+    let (code, out) = s.run_exe(&installed, &["uninstall"]);
+    assert_eq!(code, 0, "{out}");
+    if let Some(moved) = out
+        .lines()
+        .find_map(|l| l.strip_prefix("Moved the running exe: "))
+    {
+        let _ = std::fs::remove_file(moved.trim());
+    }
+    assert_eq!(s.reg_value(run_key, "LinkPicker"), None);
 }
 
 fn find_window() -> Option<HWND> {

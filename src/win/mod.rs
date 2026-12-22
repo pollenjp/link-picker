@@ -1,6 +1,8 @@
 //! Win32 の呼び出し。芯 (crate の直下の module) に値を渡すだけにする。
 
 mod console;
+mod history_store;
+mod history_window;
 mod icon;
 mod install;
 mod inventory;
@@ -12,6 +14,7 @@ mod reg;
 mod settings;
 mod shell;
 mod shortcut;
+mod tray;
 mod vdesk;
 mod wide;
 mod wins;
@@ -62,6 +65,9 @@ pub fn main() -> i32 {
         Ok(Command::NoArgs) => settings::window::run(lang),
         Ok(Command::Settings(rest)) => settings::run(&rest, lang),
         Ok(Command::Pick(url)) => picker::run(url, lang, &prefs),
+        Ok(Command::History) => history_window::run(lang),
+        Ok(Command::Tray) => tray::run_tray(),
+        Ok(Command::TrayQuit) => tray::run_tray_quit(),
         Ok(Command::Install) => report(install::install(lang)),
         Ok(Command::Uninstall) => report(install::uninstall(lang)),
         Err(e) => {

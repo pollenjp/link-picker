@@ -8,11 +8,11 @@ use windows::core::HSTRING;
 use super::inventory::{DIR_NAME, env_dir, long_path, self_exe, state_dir};
 use super::shell::notify_assoc_changed;
 use super::vdesk::Com;
-use super::{reg, shell, shortcut};
+use super::{reg, shell, shortcut, tray};
 use crate::browser::same_path;
 use crate::register::{
-    APP_KEY, CLASS_KEY, CLIENT_KEY, MSI_INSTALL_DIR, MSI_KEY, REGISTERED_APPS_KEY, registration,
-    settings_uri,
+    APP_KEY, CLASS_KEY, CLIENT_KEY, MSI_INSTALL_DIR, MSI_KEY, REGISTERED_APPS_KEY, RUN_KEY,
+    RUN_VALUE, TrayRegState, registration, settings_uri, tray_reg_state,
 };
 use crate::settings::engine::ShortcutState;
 use crate::text::Lang;
@@ -97,6 +97,22 @@ pub fn install(lang: Lang) -> Result<String, String> {
     let target = dir.join(EXE_NAME);
     let current = current_exe(lang)?;
     let mut log = Vec::new();
+    let in_test = std::env::var_os(reg::TEST_REGISTRY).is_some();
+    // コピー前に動いている常駐トレイを止める (exe のファイルロックを避ける)
+    let tray_was_running = if !in_test && tray::quit_running() {
+        log.push(text::tray_stopped(lang).to_string());
+        true
+    } else {
+        false
+    };
+    let tray_run_before = reg::read_run_value()
+        .ok()
+        .flatten()
+        .map(|v| tray_reg_state(&self_exe(), Some(&v)));
+    let tray_was_enabled = matches!(
+        tray_run_before,
+        Some(TrayRegState::Ok | TrayRegState::OtherExe(_))
+    );
     std::fs::create_dir_all(&dir)
         .map_err(|e| text::cannot_make_dir(lang, &dir.display().to_string(), &e.to_string()))?;
     let target_text = target.display().to_string();
@@ -121,7 +137,16 @@ pub fn install(lang: Lang) -> Result<String, String> {
         APP_KEY,
     ));
     place_shortcut(&exe, &mut log, lang);
-    if std::env::var_os(reg::TEST_REGISTRY).is_some() {
+    if tray_was_enabled {
+        let _ = reg::write_run_value(&exe, lang);
+    }
+    if !in_test && (tray_was_running || tray_was_enabled) {
+        match tray::spawn_tray(&exe) {
+            Ok(()) => log.push(text::tray_restarted(lang).to_string()),
+            Err(e) => log.push(text::tray_not_restarted(lang, &e)),
+        }
+    }
+    if in_test {
         // 試験の口があるときは、設定の画面を開かない (設計 §13)
         log.push(text::test_not_opened(lang).to_string());
     } else if shell::open(&settings_uri()).is_ok() {
@@ -138,8 +163,29 @@ pub fn uninstall(lang: Lang) -> Result<String, String> {
         return Err(text::uninstall_left_to_msi(lang, &dir));
     }
     let _com = Com::init();
-    let mut log = reg::remove_registration(lang);
+    let mut log = Vec::new();
+    let in_test = std::env::var_os(reg::TEST_REGISTRY).is_some();
+    if !in_test && tray::quit_running() {
+        log.push(text::tray_stopped(lang).to_string());
+    }
+    log.extend(reg::remove_registration(lang));
     notify_assoc_changed();
+    // HKCU\...\Run\LinkPicker が link-picker のものなら消す (他アプリの値なら残す)
+    let run_path = reg::hkcu_path(RUN_KEY).unwrap_or_else(|_| RUN_KEY.to_string());
+    let run_what = text::reg_value(lang, &run_path, RUN_VALUE);
+    match reg::read_run_value()
+        .ok()
+        .flatten()
+        .map(|v| tray_reg_state(&self_exe(), Some(&v)))
+    {
+        Some(TrayRegState::Foreign(target)) => log.push(text::run_foreign(lang, &target)),
+        Some(TrayRegState::Ok | TrayRegState::OtherExe(_)) => match reg::remove_run_value() {
+            reg::Removal::Done => log.push(text::removed(lang, &run_what)),
+            reg::Removal::NotThere => log.push(text::not_there(lang, &run_what)),
+            reg::Removal::Failed(e) => log.push(text::cannot_remove(lang, &run_what, &e)),
+        },
+        _ => {}
+    }
     remove_shortcut(&mut log, lang);
 
     if let Some(state) = state_dir() {

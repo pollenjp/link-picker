@@ -40,6 +40,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 use windows::core::{HSTRING, PCWSTR, w};
 
 use super::console;
+use super::history_store;
 use super::icon::load_app_icons;
 use super::inventory;
 use super::open::{self, Request, force_foreground};
@@ -47,6 +48,7 @@ use super::reg;
 use super::vdesk::{Com, Vdm};
 use crate::browser::Browser;
 use crate::desktop::{Desktop, Guid};
+use crate::history::HistoryEntry;
 use crate::model::{
     BrowserRow, DesktopRow, browser_rows, choice_for, desktop_row_for_digit, desktop_rows,
     initial_row, row_for_digit,
@@ -108,6 +110,8 @@ enum Outcome {
 struct App {
     lang: Lang,
     remember_last: bool,
+    history_enabled: bool,
+    history_limit: usize,
     url: String,
     browsers: Vec<Browser>,
     rows: Vec<BrowserRow>,
@@ -695,6 +699,30 @@ fn open_selected(app: &App, vdm: Option<&Vdm>) -> Result<(), String> {
     if app.remember_last {
         inventory::save_state(&choice_for(row, &app.browsers));
     }
+    if app.history_enabled {
+        let desktop_name = target.map(|d| d.label(app.lang)).or_else(|| {
+            app.start
+                .get()
+                .and_then(|id| app.desktops.iter().find(|d| d.id == id))
+                .map(|d| d.label(app.lang))
+        });
+        let browser_label = match profile {
+            Some(p) => format!("{} · {}", browser.name, p.name),
+            None => browser.name.clone(),
+        };
+        history_store::record_entry(
+            HistoryEntry {
+                opened_at: history_store::now_utc_rfc3339(),
+                url: app.url.clone(),
+                browser_id: row.id.clone(),
+                browser_exe: browser.exe.clone(),
+                profile: profile.map(|p| p.dir.clone()),
+                browser_label,
+                desktop_name,
+            },
+            app.history_limit,
+        );
+    }
     Ok(())
 }
 
@@ -719,6 +747,8 @@ pub fn run(url: String, lang: Lang, prefs: &Prefs) -> i32 {
     let app = App {
         lang,
         remember_last: prefs.remember_last,
+        history_enabled: prefs.history,
+        history_limit: prefs.history_limit,
         url,
         desktop_rows: RefCell::new(desktop_rows(&desktops, registry_current, lang)),
         browsers,

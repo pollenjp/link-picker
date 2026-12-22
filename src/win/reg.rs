@@ -12,7 +12,9 @@ use windows_registry::{CURRENT_USER, Key, LOCAL_MACHINE};
 use super::wide::expand_env;
 use crate::browser::RegisteredBrowser;
 use crate::desktop::{Desktop, Guid, desktops_from, parse_desktop_ids};
-use crate::register::{APP_KEY, CLASS_KEY, CLIENT_KEY, REGISTERED_APPS_KEY, RegValue};
+use crate::register::{
+    APP_KEY, CLASS_KEY, CLIENT_KEY, REGISTERED_APPS_KEY, RUN_KEY, RUN_VALUE, RegValue, tray_command,
+};
 use crate::text::Lang;
 use crate::text::cli as text;
 
@@ -214,4 +216,43 @@ pub fn remove_registration(lang: Lang) -> Vec<String> {
             Removal::Failed(e) => text::cannot_remove(lang, &what, &e),
         })
         .collect()
+}
+
+/// `HKCU\...\Run` の `LinkPicker` の値を読む (試験の口があれば、その下)。口が使えなければ Err。
+pub fn read_run_value() -> Result<Option<String>, String> {
+    let path = hkcu_path(RUN_KEY)?;
+    Ok(CURRENT_USER
+        .open(&path)
+        .and_then(|k| k.get_string(RUN_VALUE))
+        .ok())
+}
+
+/// `HKCU\...\Run` の `LinkPicker` に `"<exe>" --tray` を書く (試験の口があれば、その下)。
+pub fn write_run_value(exe: &str, lang: Lang) -> Result<(), String> {
+    let cmd = tray_command(exe).map_err(|e| text::exe_not_quotable(lang, &e))?;
+    let path = hkcu_path(RUN_KEY)?;
+    let key = CURRENT_USER
+        .create(&path)
+        .map_err(|e| text::reg_cannot_create(lang, &path, &e.to_string()))?;
+    key.set_string(RUN_VALUE, &cmd)
+        .map_err(|e| text::reg_cannot_write(lang, &path, RUN_VALUE, &e.to_string()))
+}
+
+/// `HKCU\...\Run` の `LinkPicker` の値を消す (試験の口があれば、その下)。
+pub fn remove_run_value() -> Removal {
+    let path = match hkcu_path(RUN_KEY) {
+        Ok(p) => p,
+        Err(e) => return Removal::Failed(e),
+    };
+    let removed = CURRENT_USER
+        .options()
+        .read()
+        .write()
+        .open(&path)
+        .and_then(|k| k.remove_value(RUN_VALUE));
+    match removed {
+        Ok(()) => Removal::Done,
+        Err(e) if is_not_found(&e) => Removal::NotThere,
+        Err(e) => Removal::Failed(e.to_string()),
+    }
 }
