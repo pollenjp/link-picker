@@ -43,6 +43,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 use windows::core::{HSTRING, PCWSTR, PWSTR, w};
 
+use super::super::icon::load_app_icons;
 use super::super::lang::ui_lang;
 use super::super::vdesk::Com;
 use super::super::{console, mutex};
@@ -963,14 +964,17 @@ fn place_center(hwnd: HWND, width: i32, height: i32) {
 fn register_class(instance: HINSTANCE) -> windows::core::Result<()> {
     // SAFETY: 決まった名前の class を、窓の手続きと一緒に登録する。
     unsafe {
+        let (h_icon, h_icon_sm) = load_app_icons(instance);
         let class = WNDCLASSEXW {
             cbSize: std::mem::size_of::<WNDCLASSEXW>() as u32,
             style: CS_HREDRAW | CS_VREDRAW,
             lpfnWndProc: Some(window_proc),
             hInstance: instance,
+            hIcon: h_icon,
             hCursor: LoadCursorW(None, IDC_ARROW)?,
             hbrBackground: HBRUSH((COLOR_BTNFACE.0 + 1) as usize as *mut core::ffi::c_void),
             lpszClassName: CLASS_NAME,
+            hIconSm: h_icon_sm,
             ..Default::default()
         };
         if RegisterClassExW(&class) == 0 {

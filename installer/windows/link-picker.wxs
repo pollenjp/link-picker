@@ -3,7 +3,7 @@
   link-picker のユーザーごとの MSI (WiX Toolset v3)。設計: docs/superpowers/specs/2026-12-15-installer-design.md
 
   .github/scripts/windows-msi.ps1 が、zip を開いたフォルダから作る:
-    candle.exe -arch x64 -dProductVersion=<X.Y.Z> -dStageDir=<フォルダ> -dLicenseRtf=<rtf> link-picker.wxs
+    candle.exe -arch x64 -dProductVersion=<X.Y.Z> -dStageDir=<フォルダ> -dLicenseRtf=<rtf> -dIconFile=<ico> link-picker.wxs
     light.exe -ext WixUIExtension -sice:ICE61 -sice:ICE91 -sw1103 -out link-picker-windows-x64.msi link-picker.wixobj
 
   MSI に入る字 (属性の値) は ASCII だけで書く (MSI の code page は 1252)。属性の値の > は &gt; と書く。
@@ -36,6 +36,8 @@
 
     <!-- Level 1 の部品は既定で入り、Level 1000 の部品は選んだときだけ入る -->
     <Property Id="INSTALLLEVEL" Value="100" />
+    <Icon Id="LinkPickerIcon.ico" SourceFile="$(var.IconFile)" />
+    <Property Id="ARPPRODUCTICON" Value="LinkPickerIcon.ico" />
     <Property Id="ARPURLINFOABOUT" Value="https://github.com/pollenjp/link-picker" />
     <Property Id="ARPHELPLINK" Value="https://github.com/pollenjp/link-picker#readme" />
 

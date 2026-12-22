@@ -20,6 +20,7 @@ $root = (Resolve-Path "$PSScriptRoot/../..").Path
 $name = 'link-picker-windows-x64'
 $wxs = Join-Path $root 'installer/windows/link-picker.wxs'
 $license = Join-Path $root 'LICENSE'
+$icon = Join-Path $root 'assets/icon.ico'
 
 function Resolve-WixBin([string] $Override) {
   $candidates = @()
@@ -56,6 +57,7 @@ function ConvertTo-LicenseRtf([string] $Text) {
 }
 
 if (-not (Test-Path -LiteralPath $Zip)) { throw "no zip: $Zip" }
+if (-not (Test-Path -LiteralPath $icon)) { throw "no icon: $icon" }
 New-Item -ItemType Directory -Force -Path $Out | Out-Null
 $Out = (Resolve-Path $Out).Path
 $work = Join-Path $Out "$name-msi-work"
@@ -99,6 +101,7 @@ try {
     "-dProductVersion=$ProductVersion" `
     "-dStageDir=$stage" `
     "-dLicenseRtf=$rtf" `
+    "-dIconFile=$icon" `
     -out $wixobj `
     $wxs
   if ($LASTEXITCODE -ne 0) { throw "candle.exe failed with exit code $LASTEXITCODE" }
@@ -196,13 +199,15 @@ public static class LinkPickerMsiFile {
   }
   $property = { param($key) @([LinkPickerMsiFile]::Column($msi, "SELECT ``Value`` FROM ``Property`` WHERE ``Property``='$key'"))[0] }
   $guid = { param($text) "$text".Trim('{', '}').ToUpperInvariant() }
-  $want = [ordered]@{ ProductVersion = $ProductVersion; ProductName = 'Link Picker'; UpgradeCode = (& $guid $upgradeCode) }
+  $want = [ordered]@{ ProductVersion = $ProductVersion; ProductName = 'Link Picker'; UpgradeCode = (& $guid $upgradeCode); ARPPRODUCTICON = 'LinkPickerIcon.ico' }
   # 回す変数は $name にしない ($name は成果物の名前。foreach の変数は回し終えた後も残る)
   foreach ($key in $want.Keys) {
     $value = & $property $key
     if ($key -eq 'UpgradeCode') { $value = & $guid $value }
     if ($value -ne $want[$key]) { throw "the MSI's $key is '$value', want '$($want[$key])'" }
   }
+  $icons = @([LinkPickerMsiFile]::Column($msi, 'SELECT `Name` FROM `Icon`'))
+  if ($icons -notcontains 'LinkPickerIcon.ico') { throw "the MSI's Icon table does not contain LinkPickerIcon.ico (got: $($icons -join ', '))" }
   $allUsers = & $property 'ALLUSERS'
   if ($allUsers) { throw "the MSI sets ALLUSERS='$allUsers': it must install for the user only" }
   # Word Count の bit 8: 管理者の権限は要らない (InstallScope="perUser")
