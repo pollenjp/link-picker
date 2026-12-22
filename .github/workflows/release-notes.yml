@@ -1,6 +1,6 @@
 name: release-notes
 
-# Release の本文を作る script (.github/scripts/release-notes.sh) が、今の Cargo.toml の版と CHANGELOG.md で通るか (版の
+# Release の本文を作る tool (go tool release-notes) が、今の Cargo.toml の版と CHANGELOG.md で通るか (版の
 # 節があるか) と、その試験を流す。ci.yml は md だけの変更では流れないので、CHANGELOG.md を変えた PR はここで確かめる。
 on:
   push:
@@ -8,8 +8,12 @@ on:
     paths: &notes
       - "CHANGELOG.md"
       - "Cargo.toml"
-      - ".github/scripts/release-notes.sh"
-      - "tests/release-notes.test.sh"
+      - "go.mod"
+      - "mise.toml"
+      - "mise.lock"
+      - "cmd/release-notes/**"
+      - "internal/releasenotes/**"
+      - "internal/repo/**"
       - ".github/workflows/release-notes.yml"
   pull_request:
     paths: *notes
@@ -26,15 +30,20 @@ jobs:
   check:
     name: release notes
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
-      # tag を打つときと同じ script を、tag なしで流す (版の節が無ければ落ちる)
+      - uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
+        with:
+          install_args: --locked go
+          minimum_release_age: 7d
+
+      # tag を打つときと同じ tool を、tag なしで流す (版の節が無ければ落ちる)
       - name: notes of the version in Cargo.toml
-        run: bash .github/scripts/release-notes.sh
+        run: go tool release-notes
 
       - name: tests
-        run: bash tests/release-notes.test.sh
+        run: go test ./internal/releasenotes/... ./internal/repo/... ./cmd/release-notes/...

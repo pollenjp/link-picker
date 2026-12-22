@@ -1,13 +1,14 @@
 package readmesvg
 
 import (
-	"errors"
 	"fmt"
 	"io"
 	"os"
 	"path"
 	"path/filepath"
 	"strings"
+
+	"github.com/pollenjp/link-picker/internal/repo"
 )
 
 // Render renders the SVG for the given scene name and language.
@@ -56,20 +57,7 @@ func ReadmeImage(name, lang string) (string, error) {
 
 // FindRepoRoot walks up from start until it finds go.mod.
 func FindRepoRoot(start string) (string, error) {
-	dir, err := filepath.Abs(start)
-	if err != nil {
-		return "", err
-	}
-	for {
-		if _, err := os.Stat(filepath.Join(dir, "go.mod")); err == nil {
-			return dir, nil
-		}
-		parent := filepath.Dir(dir)
-		if parent == dir {
-			return "", errors.New("could not find repository root (go.mod not found)")
-		}
-		dir = parent
-	}
+	return repo.FindRoot(start)
 }
 
 func normalizeNewlines(s string) string {

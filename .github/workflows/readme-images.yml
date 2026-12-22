@@ -17,6 +17,7 @@ on:
       - "go.mod"
       - "cmd/make-readme-svgs/**"
       - "internal/readmesvg/**"
+      - "internal/repo/**"
       - "mise.toml"
       - "mise.lock"
       - ".golangci.yml"
