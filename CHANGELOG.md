@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.1.1 — 2026-12-22
+
+Adds an application icon across the Windows executable, windows, MSI installer, and READMEs.
+
+- **Application icon.** Embedded `icon.ico` into `link-picker.exe` (shown in Explorer, Start menu, taskbar, and
+  Windows Default apps), attached it to the picker and settings windows, set `ARPPRODUCTICON` in the per-user MSI
+  installer so it appears in Installed apps, and added the icon to `README.md` and `README.ja.md`.
+- **Developer tooling.** Replaced the Python README SVG generator with a pure Go tool (`go tool make-readme-svgs`).
+
 ## 0.1.0 — 2026-12-15
 
 The first release: link-picker for Windows 11 (x64), as a per-user MSI installer and a zip.
