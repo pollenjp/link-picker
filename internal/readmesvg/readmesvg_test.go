@@ -37,9 +37,11 @@ func TestRenderedSVGsMatchCommittedBytes(t *testing.T) {
 				if err != nil {
 					t.Fatalf("read %s: %v", p, err)
 				}
-				if !bytes.Equal([]byte(got), want) {
+				// Git on Windows (core.autocrlf=true) checks out text SVGs with CRLF.
+				wantNormalized := bytes.ReplaceAll(want, []byte("\r\n"), []byte("\n"))
+				if !bytes.Equal([]byte(got), wantNormalized) {
 					gotLines := strings.Split(got, "\n")
-					wantLines := strings.Split(string(want), "\n")
+					wantLines := strings.Split(string(wantNormalized), "\n")
 					for i := 0; i < len(gotLines) || i < len(wantLines); i++ {
 						var gl, wl string
 						if i < len(gotLines) {
@@ -52,7 +54,7 @@ func TestRenderedSVGsMatchCommittedBytes(t *testing.T) {
 							t.Fatalf("first diff at line %d:\n got: %q\nwant: %q", i+1, gl, wl)
 						}
 					}
-					t.Fatalf("byte mismatch (got %d bytes, want %d bytes)", len(got), len(want))
+					t.Fatalf("byte mismatch (got %d bytes, want %d bytes)", len(got), len(wantNormalized))
 				}
 			})
 		}
