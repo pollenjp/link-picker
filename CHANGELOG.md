@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.1.2 — 2026-12-22
+
+Adds local link history, a history window, and an optional system tray icon with a global shortcut.
+
+- **Local link history.** Records each opened URL with its timestamp, browser/profile, and virtual desktop locally in
+  `%APPDATA%\link-picker\history.json` (up to `history-limit`, default 500 entries, with no network requests).
+- **History window (`link-picker --history`).** A Win32 window to browse and filter saved links (`Ctrl+F` / `/`),
+  reopen a link in any profile or desktop (`Enter` / double click) or immediately in its original profile on the
+  current desktop (`Shift+Enter`), copy the URL (`Ctrl+C`), and delete entries (`Delete`).
+- **System tray and global shortcut (`link-picker --tray`, `--tray-quit`).** Optional lightweight system tray icon
+  with sign-in autostart (`HKCU\Software\Microsoft\Windows\CurrentVersion\Run`) and a configurable global shortcut
+  (default `Ctrl+Alt+H`) to open the history window on the current virtual desktop.
+- **Settings and installer integration.** Added `history`, `history-limit`, `history-hotkey`, and `tray` settings
+  (plus `open-history` and `clear-history` commands) to both the settings window and `link-picker --settings`, and
+  updated `install` and `uninstall` to stop a running tray process safely (restarting it after `install` when enabled,
+  and cleaning up the autostart entry on `uninstall`).
+
 ## 0.1.1 — 2026-12-22
 
 Adds an application icon across the Windows executable, windows, MSI installer, and READMEs.
