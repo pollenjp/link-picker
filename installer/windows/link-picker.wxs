@@ -36,8 +36,8 @@
 
     <!-- Level 1 の部品は既定で入り、Level 1000 の部品は選んだときだけ入る -->
     <Property Id="INSTALLLEVEL" Value="100" />
-    <Icon Id="link-picker.ico" SourceFile="$(var.IconFile)" />
-    <Property Id="ARPPRODUCTICON" Value="link-picker.ico" />
+    <Icon Id="LinkPickerIcon.ico" SourceFile="$(var.IconFile)" />
+    <Property Id="ARPPRODUCTICON" Value="LinkPickerIcon.ico" />
     <Property Id="ARPURLINFOABOUT" Value="https://github.com/pollenjp/link-picker" />
     <Property Id="ARPHELPLINK" Value="https://github.com/pollenjp/link-picker#readme" />
 

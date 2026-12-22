@@ -146,9 +146,17 @@ fn product_identity() {
 fn product_icon() {
     let xml = source();
     let icon = one(&xml, "Icon");
-    assert_eq!(icon["Id"], "link-picker.ico");
+    let id = &icon["Id"];
+    assert_eq!(id, "LinkPickerIcon.ico");
+    assert!(
+        id.starts_with(|c: char| c.is_ascii_alphabetic() || c == '_')
+            && id
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '.'),
+        "WiX Icon/@Id must be a legal identifier: {id}"
+    );
     assert_eq!(icon["SourceFile"], "$(var.IconFile)");
-    assert_eq!(properties(&xml)["ARPPRODUCTICON"], "link-picker.ico");
+    assert_eq!(properties(&xml)["ARPPRODUCTICON"], *id);
     assert!(
         Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("assets/icon.ico")
