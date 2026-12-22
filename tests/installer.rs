@@ -11,7 +11,7 @@ use link_picker::register::{
 use link_picker::shortcut;
 
 const WXS: &str = include_str!("../installer/windows/link-picker.wxs");
-const DIST_SCRIPT: &str = include_str!("../.github/scripts/windows-dist.ps1");
+const DIST_SOURCE: &str = include_str!("../internal/windowsdist/dist.go");
 /// 版を変えても変えない (変えると、前の版を MSI で上げられない)。
 const UPGRADE_CODE: &str = "DFF64A84-6A35-4FC2-9346-A654E5EF2BAC";
 /// MSI が入れる exe (登録の値とショートカットの対象)。
@@ -426,12 +426,12 @@ fn files_match_the_zip_script() {
                 .to_string()
         })
         .collect();
-    let line = DIST_SCRIPT
+    let line = DIST_SOURCE
         .lines()
-        .find(|l| l.trim_start().starts_with("$files = @("))
-        .expect("$files in windows-dist.ps1");
+        .find(|l| l.trim_start().starts_with("var DistFiles = []string{"))
+        .expect("DistFiles in internal/windowsdist/dist.go");
     let mut want = vec!["link-picker.exe".to_string()];
-    want.extend(line.split('\'').skip(1).step_by(2).map(str::to_string));
+    want.extend(line.split('"').skip(1).step_by(2).map(str::to_string));
     assert_eq!(files, want);
     assert_eq!(elements(&xml, "File").len(), files.len());
 }

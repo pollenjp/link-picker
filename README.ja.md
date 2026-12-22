@@ -287,15 +287,15 @@ Rust の 1 つの crate です。Windows に依らない芯が `src/` (試験は
 
 ### zip と MSI
 
-Windows で、PowerShell 7 と (MSI には) [WiX Toolset v3.14](https://github.com/wixtoolset/wix3/releases) を使います:
+Go (`mise.toml` で固定) と、MSI には Windows で PowerShell 7 と [WiX Toolset v3.14](https://github.com/wixtoolset/wix3/releases) を使います:
 
 ```powershell
-.github\scripts\windows-dist.ps1 -Exe target\release\link-picker.exe -Out dist
+go tool windows-dist --exe target\release\link-picker.exe --out dist
 .github\scripts\windows-msi.ps1 -Zip dist\link-picker-windows-x64.zip -Out dist
 ```
 
-`windows-dist.ps1` は exe が `Cargo.toml` の版かを確かめて zip を作ります。`windows-msi.ps1` は、その zip から
-`installer/windows/link-picker.wxs` で MSI を作るので、2 つの中身はそろいます。どちらも `.sha256` を書きます。CI は、WiX の
+`go tool windows-dist` (`cmd/windows-dist`、Go の標準ライブラリだけ) は exe が `Cargo.toml` の版かを確かめて zip を作ります。
+`windows-msi.ps1` は、その zip から `installer/windows/link-picker.wxs` で MSI を作るので、2 つの中身はそろいます。どちらも `.sha256` を書きます。CI は、WiX の
 ある GitHub の `windows-2025` の runner で流します。
 
 ### 試験
@@ -311,7 +311,7 @@ nix develop "path:$PWD/nix" --command cargo clippy --all-targets --target x86_64
 `tests/installer.rs` は、MSI の元をどの OS でも確かめます: `install` と同じ値で登録し、同じスタートメニューのショートカットを置き、
 今のユーザーだけに入り、UpgradeCode を変えず、自前のコードを動かさないこと など。`tests/windows/msi-install.test.ps1` は MSI を
 今のユーザーに入れる・変える・上げる・外すので、`CI` があるとき (GitHub の runner) だけ流します。
-`bash tests/release-notes.test.sh` は、release の本文を作る script を試します。
+`go test ./...` は Go の補助ツール (`release-notes`・`windows-dist`・`make-readme-svgs`) を試します。
 
 ### README の図
 
@@ -348,7 +348,7 @@ GitHub Actions を、GitHub の runner だけで流します:
   `link-picker-windows-x64` に上げる。`ubuntu-latest` で `nix/flake.lock` の猶予と、devShell の試験と GNU の cross build を見る。
   文書だけの変更では流さない。
 - `readme-images`: README の SVG とその alt が script と合うかを見る。
-- `release-notes`: `Cargo.toml` の版で release の本文を作れるかを見る (`CHANGELOG.md`・`Cargo.toml`・script を変えたとき)。
+- `release-notes`: `Cargo.toml` の版で `go tool release-notes` が release の本文を作れるかを見る (`CHANGELOG.md`・`Cargo.toml`・tool を変えたとき)。
 - `release`: tag `v*` で、下書きの release を作る ([release を出す](#release-を出す))。
 
 ## ライセンス

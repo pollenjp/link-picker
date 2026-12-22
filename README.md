@@ -338,16 +338,17 @@ Win32 in `src/win/` (with the `windows` crate).
 
 ### The zip and the MSI
 
-On Windows, with PowerShell 7 and, for the MSI, [WiX Toolset v3.14](https://github.com/wixtoolset/wix3/releases):
+With Go (pinned in `mise.toml`), and on Windows with PowerShell 7 and [WiX Toolset v3.14](https://github.com/wixtoolset/wix3/releases) for the MSI:
 
 ```powershell
-.github\scripts\windows-dist.ps1 -Exe target\release\link-picker.exe -Out dist
+go tool windows-dist --exe target\release\link-picker.exe --out dist
 .github\scripts\windows-msi.ps1 -Zip dist\link-picker-windows-x64.zip -Out dist
 ```
 
-`windows-dist.ps1` checks that the exe is of the version in `Cargo.toml` and makes the zip. `windows-msi.ps1` makes the
-MSI, from `installer/windows/link-picker.wxs`, out of the zip, so that both hold the same files. Each writes a
-`.sha256` file. CI runs them on GitHub's `windows-2025` runners, which have WiX.
+`go tool windows-dist` (`cmd/windows-dist`, Go standard library only) checks that the exe is of the version in
+`Cargo.toml` and makes the zip. `windows-msi.ps1` makes the MSI, from `installer/windows/link-picker.wxs`, out of the
+zip, so that both hold the same files. Each writes a `.sha256` file. CI runs them on GitHub's `windows-2025` runners,
+which have WiX.
 
 ### Tests
 
@@ -365,8 +366,8 @@ registration, settings and Start menu are left alone; its test of the settings w
 `tests/installer.rs` checks the MSI's source on any OS: that it registers link-picker with the values that `install`
 writes, places the same Start menu shortcut, installs for the user only, keeps its UpgradeCode, and runs no code of its
 own. `tests/windows/msi-install.test.ps1` installs, modifies, upgrades and uninstalls the MSI for the current user, so
-it runs only where `CI` is set (GitHub's runners). `bash tests/release-notes.test.sh` tests the script that makes the
-notes of a release.
+it runs only where `CI` is set (GitHub's runners). `go test ./...` tests the Go release and SVG tools (`release-notes`,
+`windows-dist`, and `make-readme-svgs`).
 
 ### The README's images
 
@@ -407,8 +408,8 @@ GitHub Actions, on GitHub-hosted runners only:
   `ubuntu-latest`, the age of `nix/flake.lock`, and the tests and the GNU cross build in the devShell. Changes to
   documents alone do not run it.
 - `readme-images`: the README's SVGs and their alt texts match the script.
-- `release-notes`: the notes of a release can be made for the version in `Cargo.toml` (when `CHANGELOG.md`,
-  `Cargo.toml` or the script change).
+- `release-notes`: the notes of a release can be made by `go tool release-notes` for the version in `Cargo.toml` (when
+  `CHANGELOG.md`, `Cargo.toml` or the tool change).
 - `release`: on a `v*` tag, the draft release (see [Releases](#releases)).
 
 ## License
