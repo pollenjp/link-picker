@@ -14,7 +14,8 @@ link-picker は、リンクを押すたびに、開くブラウザの profile �
   (ほかのブラウザには URL だけを渡し、どの窓で開くかはブラウザが決めます)。
 - **ほかの desktop も選べる。** ほかの desktop を選ぶと、そこへ移ってから開きます。
 - **キーで選ぶ。** ↑↓・Tab・数字・Enter・Esc で選びます。前に使った profile が選んであるので、Enter だけで開けます。
-- **設定。** 設定の窓と、コマンドから同じ設定ができます: 登録・言語 (英語か日本語)・選ぶ窓に出す行とその並び など。
+- **履歴とシステムトレイ常駐。** 開いたリンクをローカルの `%APPDATA%\link-picker\history.json` に外部通信なしで記録します。`link-picker --history` やシステムトレイ常駐 (`tray=on`)・グローバルショートカット (`Ctrl+Alt+H`) から履歴ウィンドウをすぐ呼び出し、別の profile / desktop で開き直す (`Enter`) か、元の profile のまま即開く (`Shift+Enter`) ことができます。
+- **設定。** 設定の窓と、コマンドから同じ設定ができます: 登録・言語 (英語か日本語)・選ぶ窓に出す行とその並び・履歴とトレイの設定 など。
 - **インストーラー。** 管理者の権限の要らないユーザーごとの MSI と、zip があります (SHA-256 を添えています)。
 
 ## 要るもの
@@ -78,8 +79,7 @@ MSI にも exe にもコード署名はありません。MSI を開くと SmartS
   (入れる・上げる・外すのは MSI)。前に `link-picker install` で入れていた PC に MSI を入れると、MSI が同じフォルダ・同じ登録・
   同じショートカットを引き継ぎます。MSI をほかのフォルダに入れたときは、`%LOCALAPPDATA%\Programs\link-picker` の古い写しを
   手で消します。
-- **設定と混ぜたとき。** MSI は直す・上げるときに選んだ部品を戻し、外すときに消します。MSI で外した部品 (登録・スタートメニューの
-  ショートカット) を後から設定で on にすると、MSI はそれを知りません。外す前に設定で off にするか、**変更** で部品を足します。
+- **設定と混ぜたとき。** MSI は直す・上げるときに選んだ部品を戻し、外すときに消します。MSI の外で設定を on にしたもの (外した登録・スタートメニューのショートカットや、システムトレイの自動起動 `tray`) は MSI は知らないので、外す前に設定で off にするか、**変更** で部品を足します。
 
 ### zip で入れる
 
@@ -127,6 +127,26 @@ exe を自分で作るなら、[作り方](#作り方) へ。
 - 窓の中では IME を切るので、数字はいつも行を選びます。
 - アプリが自分で決めたブラウザで開くリンク (Windows の一部やアプリの一部は Microsoft Edge で開く) は、既定のブラウザを通らないので、link-picker には来ません。
 
+### 開いたページの履歴とシステムトレイ常駐
+
+link-picker でリンクを開くたびに、URL・日時・ブラウザと profile・desktop をローカルの `%APPDATA%\link-picker\history.json` に記録します (上限 `history-limit` の既定は 500 件、`history=off` で記録を止められます)。
+
+履歴ウィンドウは `link-picker --history`・設定の窓の **履歴を開く**・またはシステムトレイから開けます:
+
+- 設定の窓の **システムトレイに常駐する (サインイン時に自動起動)** (または `link-picker --settings set tray on`) を有効にすると、軽量なトレイ常駐プロセス (`link-picker --tray`) が動き、サインイン時にも自動で立ち上がります。
+- トレイアイコンの左クリック、またはグローバルショートカット (既定 `Ctrl+Alt+H`、`history-hotkey` で変更・`off` 可) で、今の仮想デスクトップに履歴ウィンドウが出ます。
+- トレイアイコンの右クリックメニューから、履歴を開く・設定を開く・終了が選べます。
+
+| 履歴ウィンドウのキー | すること |
+| --- | --- |
+| ↑ ↓ | 行を選ぶ (絞り込み欄で ↓ を押すと一覧へ移る) |
+| Enter・ダブルクリック | **選んで開き直す**: 既存の選ぶ窓を開き、別の profile や desktop で開き直す |
+| Shift+Enter | **元の profile で開く**: 元のブラウザと profile のまま今の desktop で即開く (見つからなければ選ぶ窓へフォールバック) |
+| Ctrl+C | 選択中の URL をクリップボードへコピーする |
+| Ctrl+F・`/` | 絞り込み欄へ移る (URL・ブラウザ/profile・desktop 名の大文字小文字無視の部分一致) |
+| Delete | 選択中の 1 件を履歴から削除する |
+| Esc | 絞り込み欄に文字があればクリアし、無ければ閉じる |
+
 ### 外す
 
 **MSI で入れたとき。** **設定 → アプリ → インストールされているアプリ** で Link Picker をアンインストールするか、入れた MSI で
@@ -150,6 +170,9 @@ exe を自分で作るなら、[作り方](#作り方) へ。
 | コマンド | すること |
 | --- | --- |
 | `link-picker <URL>` | `http`・`https` の URL について選ぶ窓を出す (Windows は `link-picker --single-argument <URL>` で起こす) |
+| `link-picker --history` | 開いたページの履歴ウィンドウを開く (`history` も可) |
+| `link-picker --tray` | システムトレイに常駐し、グローバルショートカットを有効にする |
+| `link-picker --tray-quit` | 常駐しているシステムトレイを終了する |
 | `link-picker --list` | 何も変えずに出す: ブラウザと profile・desktop・今の desktop・ブラウザの窓 (窓ごとの profile と desktop。窓の題は出さない)。sign in した profile のメールも出すので、出力を人に見せる前に消す |
 | `link-picker --settings …` | 設定を読む・変える ([設定](#設定)) |
 | `link-picker install`・`link-picker uninstall` | MSI を使わずに入れる・外す ([入れ方](#zip-で入れる)・[外す](#外す))。MSI で入れているときは断る |
@@ -169,6 +192,7 @@ exe を自分で作るなら、[作り方](#作り方) へ。
 - **言語。** English・日本語・Windows の表示言語に合わせる (既定)。窓とコマンドの言葉がすぐ替わります。
 - **前の選択。** 前に開いたブラウザと profile を選んでおくか。**控えを消す** で控えを消します。
 - **ブラウザと profile。** チェックを外した行は、選ぶ窓に出しません。**上へ**・**下へ** で並びを変えます。全部の行を外すと、選ぶ窓は全部を出します。
+- **履歴とトレイ。** システムトレイ常駐 (サインイン時自動起動)・履歴の記録・履歴を開くグローバルショートカットの編集と無効化・保存件数上限と現在件数・履歴を開く / 消去。
 - **スタートメニューと置き場所。** この窓を開くスタートメニューのショートカット・版・exe のフォルダ。
 
 ### コマンドで
@@ -183,6 +207,7 @@ exe を自分で作るなら、[作り方](#作り方) へ。
 | `link-picker --settings check <名前>=<値> … [--json]` | 比べる: 終了コードは、全部同じなら 0、違うものがあれば 1、誤りか読めない値があれば 2 |
 | `link-picker --settings forget-last` | 控えを消す |
 | `link-picker --settings open-default-apps`・`… open-folder` | 既定のアプリの設定の Link Picker のページ・exe のフォルダを開く |
+| `link-picker --settings open-history`・`… clear-history` | 履歴ウィンドウを開く・履歴をすべて消去する |
 | `link-picker --settings help` | 語と設定の一覧を出す |
 
 | 設定 | 値 | 既定 | 置き場所 |
@@ -191,9 +216,13 @@ exe を自分で作るなら、[作り方](#作り方) へ。
 | `default-browser` | `on`・`off` (読むだけ) | — | Windows の `http` と `https` の既定 |
 | `lang` | `en`・`ja`・`default` | `default` | `%APPDATA%\link-picker\settings.json` |
 | `remember-last` | `on`・`off` | `on` | `settings.json` |
+| `history` | `on`・`off`・`default` | `on` | `settings.json` |
+| `history-limit` | `1`〜`10000`・`default` | `500` | `settings.json` |
+| `history-hotkey` | `<キー>` (例: `Ctrl+Alt+H`)・`off`・`default` | `Ctrl+Alt+H` | `settings.json` |
 | `browser.<行>` | `on`・`off` | `on` | `settings.json` |
 | `browser-order` | `<行>,<行>,…`・`default` | `default` | `settings.json` |
 | `start-menu` | `on`・`off` | `off` | `%APPDATA%\Microsoft\Windows\Start Menu\Programs\Link Picker.lnk` |
+| `tray` | `on`・`off` | `off` | `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` (`LinkPicker`) とトレイ常駐 |
 
 - 行の名前は、ブラウザと (あれば) profile のフォルダ名です: `chrome/Default`・`edge/Profile 1`。
   link-picker の知っている Chromium 系のブラウザには短い名前があり (`chrome`・`chrome-beta`・`chrome-dev`・`chrome-canary`・`edge` とその版・`brave`・`brave-beta`・`brave-nightly`・`vivaldi`・`chromium`)、ほかのブラウザは `StartMenuInternet` のキーの名前です。`list` が全部の行を出します。
@@ -234,9 +263,10 @@ interface (`IVirtualDesktopManagerInternal` など) は使いません。
 - **手前に出す。** Windows がプログラムに窓を手前に出させるのは、限られた場合だけです。link-picker の窓は最前面で出て、ブラウザを起こした後は、ブラウザの窓が手前に出るか、起こしたプロセスが (動いているブラウザへ URL を渡して) 終わるまで、最長 5 秒待ちます。
 
 設計の文書 (日本語) は
-[docs/superpowers/specs/2026-12-13-link-picker-design.md](docs/superpowers/specs/2026-12-13-link-picker-design.md) と、設定については
+[docs/superpowers/specs/2026-12-13-link-picker-design.md](docs/superpowers/specs/2026-12-13-link-picker-design.md)、設定については
 [docs/superpowers/specs/2026-12-14-settings-design.md](docs/superpowers/specs/2026-12-14-settings-design.md)、インストーラーと release については
-[docs/superpowers/specs/2026-12-15-installer-design.md](docs/superpowers/specs/2026-12-15-installer-design.md) にあります。
+[docs/superpowers/specs/2026-12-15-installer-design.md](docs/superpowers/specs/2026-12-15-installer-design.md)、履歴とトレイ常駐については
+[docs/superpowers/specs/2026-12-22-history-tray-design.md](docs/superpowers/specs/2026-12-22-history-tray-design.md) にあります。
 
 ## 作り方
 
