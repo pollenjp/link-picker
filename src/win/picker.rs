@@ -40,6 +40,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 use windows::core::{HSTRING, PCWSTR, w};
 
 use super::console;
+use super::icon::load_app_icons;
 use super::inventory;
 use super::open::{self, Request, force_foreground};
 use super::reg;
@@ -341,14 +342,17 @@ fn create_window(app: &App) -> windows::core::Result<HWND> {
             dwICC: ICC_STANDARD_CLASSES,
         };
         let _ = InitCommonControlsEx(&controls_init);
+        let (h_icon, h_icon_sm) = load_app_icons(instance);
         let class = WNDCLASSEXW {
             cbSize: std::mem::size_of::<WNDCLASSEXW>() as u32,
             style: CS_HREDRAW | CS_VREDRAW,
             lpfnWndProc: Some(window_proc),
             hInstance: instance,
+            hIcon: h_icon,
             hCursor: LoadCursorW(None, IDC_ARROW)?,
             hbrBackground: HBRUSH((COLOR_BTNFACE.0 + 1) as usize as *mut core::ffi::c_void),
             lpszClassName: w!("LinkPickerWindow"),
+            hIconSm: h_icon_sm,
             ..Default::default()
         };
         RegisterClassExW(&class);

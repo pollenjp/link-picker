@@ -3,6 +3,7 @@
 //! `tests/windows/msi-install.test.ps1` (GitHub の Windows の runner だけ)。
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::path::Path;
 
 use link_picker::register::{
     CLASS_KEY, CLIENT_KEY, DISPLAY_NAME, MSI_INSTALL_DIR, MSI_KEY, registration,
@@ -139,6 +140,21 @@ fn product_identity() {
     assert_eq!(product["Name"], DISPLAY_NAME);
     assert_eq!(product["Manufacturer"], "pollenjp");
     assert_eq!(product["Language"], "1033");
+}
+
+#[test]
+fn product_icon() {
+    let xml = source();
+    let icon = one(&xml, "Icon");
+    assert_eq!(icon["Id"], "link-picker.ico");
+    assert_eq!(icon["SourceFile"], "$(var.IconFile)");
+    assert_eq!(properties(&xml)["ARPPRODUCTICON"], "link-picker.ico");
+    assert!(
+        Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("assets/icon.ico")
+            .is_file(),
+        "assets/icon.ico must exist for the exe and MSI"
+    );
 }
 
 #[test]

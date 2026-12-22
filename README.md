@@ -1,4 +1,4 @@
-# link-picker
+# <img src="docs/images/icon.svg" alt="" width="56" height="56" align="absmiddle"> link-picker
 
 日本語版は [README.ja.md](README.ja.md) にあります。
 

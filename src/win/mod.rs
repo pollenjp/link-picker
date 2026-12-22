@@ -1,6 +1,7 @@
 //! Win32 の呼び出し。芯 (crate の直下の module) に値を渡すだけにする。
 
 mod console;
+mod icon;
 mod install;
 mod inventory;
 mod lang;
