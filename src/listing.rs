@@ -131,11 +131,15 @@ mod tests {
                     dir: "Default".to_string(),
                     name: "Home".to_string(),
                     email: None,
+                    picture_file: None,
+                    avatar_color: None,
                 },
                 Profile {
                     dir: "Profile 1".to_string(),
                     name: "Work".to_string(),
                     email: Some("a@example.com".to_string()),
+                    picture_file: None,
+                    avatar_color: None,
                 },
             ],
         };

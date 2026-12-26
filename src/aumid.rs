@@ -78,6 +78,8 @@ mod tests {
                 dir: d.to_string(),
                 name: d.to_string(),
                 email: None,
+                picture_file: None,
+                avatar_color: None,
             })
             .collect()
     }
