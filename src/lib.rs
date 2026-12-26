@@ -12,6 +12,7 @@ pub mod hotkey;
 pub mod launch;
 pub mod listing;
 pub mod model;
+pub mod picker_fmt;
 pub mod profile;
 pub mod register;
 pub mod settings;

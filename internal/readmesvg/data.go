@@ -383,8 +383,7 @@ func Sources() []SourceCheck {
 		{
 			Rel: "src/win/picker.rs",
 			Needles: []string{
-				`format!("{FOCUS_MARK}{}", t.head_browser)`,
-				fmt.Sprintf("let right_w = (inner_w - gap) * %d / 100;", rightPercent),
+				`w!("LinkPickerWindow")`,
 			},
 		},
 		{

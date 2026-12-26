@@ -345,6 +345,8 @@ mod tests {
                     dir: "Default".to_string(),
                     name: k.name.to_string(),
                     email: None,
+                    picture_file: None,
+                    avatar_color: None,
                 }]
             },
         );
