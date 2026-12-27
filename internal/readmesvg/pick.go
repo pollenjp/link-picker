@@ -27,30 +27,47 @@ var (
 	cursorStart = [2]float64{720.0, 430.0}
 )
 
-// Picker window layout constants, mirroring layout() in src/win/picker.rs at ~0.8x 96 DPI.
+// Modern picker window layout constants, mirroring src/win/picker_ui.rs at ~0.8x 96 DPI.
 const (
-	pCaption = 30
-	pMargin  = 10
-	pGap     = 7
-	pLine    = 15
-	pItem    = 20
-	pRows    = 4
-	pClientW = 600
-	pInnerW  = pClientW - 2*pMargin
-	pRightW  = (pInnerW - pGap) * rightPercent / 100
-	pLeftW   = pInnerW - pGap - pRightW
-	pYURL    = pMargin
-	pYHead   = pYURL + pLine + pGap
-	pYList   = pYHead + pLine + 3
-	pListH   = pRows*pItem + 3
-	pYHint   = pYList + pListH + pGap
-	pButtonH = 24
-	pButtonW = 80
-	pYButton = pYHint + pLine + pGap
-	pClientH = pYButton + pButtonH + pMargin
-	pW       = float64(pClientW)
-	pH       = float64(pCaption + pClientH)
-	pFont    = 11.5
+	pCaption      = 28.0
+	pRadius       = 11.0
+	pClientW      = 624.0
+	pPadX         = 14.0
+	pPadTop       = 8.0
+	pURLPillH     = 28.0
+	pHeaderGap    = 9.0
+	pBodyTopGap   = 9.0
+	pColGap       = 12.0
+	pColHeadH     = 17.0
+	pColHeadGap   = 5.0
+	pBrowserRowH  = 42.0
+	pDesktopRowH  = 32.0
+	pRowGap       = 5.0
+	pRows         = 3
+	pBodyBotGap   = 10.0
+	pFooterH      = 42.0
+	pCardRadius   = 8.0
+	pPillRadius   = 8.0
+	pBadgeSize    = 18.0
+	pAvatarSize   = 28.0
+	pMiniBadgeR   = 6.6
+	pMiniIconR    = 5.2
+	pButtonW      = 68.0
+	pButtonH      = 26.0
+	pButtonGap    = 7.0
+	pButtonRadius = 6.5
+
+	pInnerW     = pClientW - 2*pPadX
+	pLeftW      = 368.0 // ~63% of (pInnerW - pColGap), matching Layout::compute
+	pRightW     = pInnerW - pColGap - pLeftW
+	pHeaderDivY = pPadTop + pURLPillH + pHeaderGap
+	pHeadY      = pHeaderDivY + pBodyTopGap
+	pListY      = pHeadY + pColHeadH + pColHeadGap
+	pListH      = pRows*pBrowserRowH + (pRows-1)*pRowGap
+	pFooterDivY = pListY + pListH + pBodyBotGap
+	pClientH    = pFooterDivY + pFooterH
+	pW          = pClientW
+	pH          = pCaption + pClientH
 
 	thumbW   = 66.0
 	thumbGap = 26.0
@@ -155,88 +172,295 @@ func pickerBox(click [2]float64) Box {
 	return Box{X: x, Y: y, W: pW, H: pH}
 }
 
+func pickerAppIcon(x, y float64) string {
+	var parts strings.Builder
+	parts.WriteString(svgRect(x, y, 14, 14, "#0d9488", "", 3.5, ""))
+	fmt.Fprintf(&parts, `<circle cx="%s" cy="%s" r="1.6" fill="none" stroke="#ffffff" stroke-width="1.2"/>`,
+		fmtNum(x+4), fmtNum(y+7))
+	fmt.Fprintf(&parts,
+		`<path d="M%s %sC%s %s %s %s %s %sM%s %sC%s %s %s %s %s %s" fill="none" stroke="#ffffff" stroke-width="1.2" stroke-linecap="round"/>`,
+		fmtNum(x+5.6), fmtNum(y+7), fmtNum(x+7.4), fmtNum(y+7), fmtNum(x+7.4), fmtNum(y+4.4), fmtNum(x+9.6), fmtNum(y+4.4),
+		fmtNum(x+5.6), fmtNum(y+7), fmtNum(x+7.4), fmtNum(y+7), fmtNum(x+7.4), fmtNum(y+9.6), fmtNum(x+9.6), fmtNum(y+9.6))
+	fmt.Fprintf(&parts,
+		`<path d="M%s %sL%s %sL%s %sZM%s %sL%s %sL%s %sZ" fill="#ffffff"/>`,
+		fmtNum(x+9.2), fmtNum(y+3.0), fmtNum(x+11.4), fmtNum(y+4.4), fmtNum(x+9.2), fmtNum(y+5.8),
+		fmtNum(x+9.2), fmtNum(y+8.2), fmtNum(x+11.4), fmtNum(y+9.6), fmtNum(x+9.2), fmtNum(y+11.0))
+	return parts.String()
+}
+
+func pickerKeyBadge(x, y float64, digit string, active bool) string {
+	if active {
+		return svgRect(x, y, pBadgeSize, pBadgeSize, colorPickerAccent, "", 5, "") +
+			svgText(x+pBadgeSize/2, y+12.3, digit, 9.5, "#ffffff", "700", "middle", "")
+	}
+	return svgRect(x+0.5, y+0.5, pBadgeSize-1, pBadgeSize-1, colorPickerCard, colorPickerKbdBorder, 5, "") +
+		svgText(x+pBadgeSize/2, y+12.3, digit, 9.5, colorPickerTextSub, "700", "middle", "")
+}
+
+func pickerMiniBrowserBadge(cx, cy float64, browser, ringBG string) string {
+	var parts strings.Builder
+	fmt.Fprintf(&parts, `<circle cx="%s" cy="%s" r="%s" fill="%s"/>`,
+		fmtNum(cx), fmtNum(cy), fmtNum(pMiniBadgeR), ringBG)
+	if browser == "Microsoft Edge" {
+		fmt.Fprintf(&parts, `<circle cx="%s" cy="%s" r="%s" fill="#0078d4"/>`,
+			fmtNum(cx), fmtNum(cy), fmtNum(pMiniIconR))
+		fmt.Fprintf(&parts, `<path d="M%s %sA%s %s 0 0 1 %s %sQ%s %s %s %sZ" fill="#34d399"/>`,
+			fmtNum(cx-4.8), fmtNum(cy-1.8), fmtNum(pMiniIconR), fmtNum(pMiniIconR),
+			fmtNum(cx+4.9), fmtNum(cy+1.7), fmtNum(cx+1.2), fmtNum(cy-1.5), fmtNum(cx-4.8), fmtNum(cy-1.8))
+		fmt.Fprintf(&parts, `<path d="M%s %sA%s %s 0 0 0 %s %sQ%s %s %s %sZ" fill="#38bdf8"/>`,
+			fmtNum(cx-4.5), fmtNum(cy+2.6), fmtNum(pMiniIconR), fmtNum(pMiniIconR),
+			fmtNum(cx+2.8), fmtNum(cy+4.4), fmtNum(cx-1.6), fmtNum(cy+2.2), fmtNum(cx-4.5), fmtNum(cy+2.6))
+		fmt.Fprintf(&parts, `<circle cx="%s" cy="%s" r="1.7" fill="#ffffff"/>`, fmtNum(cx+0.3), fmtNum(cy+0.4))
+		return parts.String()
+	}
+	// Chrome-style 3-sector wheel + center blue dot.
+	fmt.Fprintf(&parts, `<circle cx="%s" cy="%s" r="%s" fill="#34a853"/>`,
+		fmtNum(cx), fmtNum(cy), fmtNum(pMiniIconR))
+	fmt.Fprintf(&parts, `<path d="M%s %sL%s %sA%s %s 0 0 1 %s %sZ" fill="#ea4335"/>`,
+		fmtNum(cx), fmtNum(cy), fmtNum(cx-4.5), fmtNum(cy-2.6),
+		fmtNum(pMiniIconR), fmtNum(pMiniIconR), fmtNum(cx+4.89), fmtNum(cy-1.78))
+	fmt.Fprintf(&parts, `<path d="M%s %sL%s %sA%s %s 0 0 1 %s %sZ" fill="#fbbc05"/>`,
+		fmtNum(cx), fmtNum(cy), fmtNum(cx+4.89), fmtNum(cy-1.78),
+		fmtNum(pMiniIconR), fmtNum(pMiniIconR), fmtNum(cx-1.35), fmtNum(cy+5.02))
+	fmt.Fprintf(&parts, `<circle cx="%s" cy="%s" r="2.7" fill="#ffffff"/>`, fmtNum(cx), fmtNum(cy))
+	fmt.Fprintf(&parts, `<circle cx="%s" cy="%s" r="2" fill="#1a73e8"/>`, fmtNum(cx), fmtNum(cy))
+	return parts.String()
+}
+
+func pickerAvatar(x, y float64, profileName, browser, avatarColor string, portrait bool, cardBG string) string {
+	cx := x + pAvatarSize/2
+	cy := y + pAvatarSize/2
+	r := pAvatarSize / 2
+	var parts strings.Builder
+	if portrait {
+		// Stylized GAIA-like portrait avatar clipped to a circle.
+		parts.WriteString(`<g clip-path="url(#avatar1)">`)
+		fmt.Fprintf(&parts, `<circle cx="%s" cy="%s" r="%s" fill="url(#avatarGrad)"/>`,
+			fmtNum(cx), fmtNum(cy), fmtNum(r))
+		fmt.Fprintf(&parts, `<circle cx="%s" cy="%s" r="5" fill="#e0f2fe"/>`, fmtNum(cx), fmtNum(cy-2.5))
+		fmt.Fprintf(&parts, `<path d="M%s %sC%s %s %s %s %s %sZ" fill="#bae6fd"/>`,
+			fmtNum(cx-9.5), fmtNum(cy+13.5), fmtNum(cx-8), fmtNum(cy+4.5),
+			fmtNum(cx+8), fmtNum(cy+4.5), fmtNum(cx+9.5), fmtNum(cy+13.5))
+		parts.WriteString(`</g>`)
+	} else {
+		firstRune, _ := utf8.DecodeRuneInString(profileName)
+		fmt.Fprintf(&parts, `<circle cx="%s" cy="%s" r="%s" fill="%s"/>`,
+			fmtNum(cx), fmtNum(cy), fmtNum(r), avatarColor)
+		parts.WriteString(svgText(cx, cy+4.2, string(firstRune), 11.5, "#ffffff", "700", "middle", ""))
+	}
+	fmt.Fprintf(&parts, `<circle cx="%s" cy="%s" r="%s" fill="none" stroke="#0f172a" stroke-opacity=".1"/>`,
+		fmtNum(cx), fmtNum(cy), fmtNum(r-0.5))
+	parts.WriteString(pickerMiniBrowserBadge(x+pAvatarSize-4.5, y+pAvatarSize-4.5, browser, cardBG))
+	return parts.String()
+}
+
+func pickerBrowserCard(x, y float64, index int, profileName, email, browser, avatarColor string, portrait, selected bool) string {
+	cardBG := colorPickerCard
+	cardBorder := colorPickerDivider
+	strokeExtra := ""
+	if selected {
+		cardBG = colorPickerSelFocused
+		cardBorder = colorPickerSelFocusedBorder
+		strokeExtra = `stroke-width="1.2"`
+	}
+	var parts strings.Builder
+	parts.WriteString(svgRect(x+0.5, y+0.5, pLeftW-1, pBrowserRowH-1, cardBG, cardBorder, pCardRadius, strokeExtra))
+	if selected {
+		parts.WriteString(svgRect(x+3, y+6.5, 2.5, pBrowserRowH-13, colorPickerAccent, "", 1.25, ""))
+	}
+	badgeX := x + 10
+	badgeY := y + (pBrowserRowH-pBadgeSize)/2
+	parts.WriteString(pickerKeyBadge(badgeX, badgeY, fmt.Sprintf("%d", index+1), selected))
+
+	avatarX := badgeX + pBadgeSize + 8
+	avatarY := y + (pBrowserRowH-pAvatarSize)/2
+	parts.WriteString(pickerAvatar(avatarX, avatarY, profileName, browser, avatarColor, portrait, cardBG))
+
+	textX := avatarX + pAvatarSize + 10
+	sub := browser
+	if email != "" {
+		sub = email + profileSep + browser
+	}
+	parts.WriteString(svgText(textX, y+18, profileName, 11, colorPickerTextPrimary, "600", "", ""))
+	parts.WriteString(svgText(textX, y+32.5, sub, 9.5, colorPickerTextSub, "", "", ""))
+	return parts.String()
+}
+
+func pickerDesktopCard(x, y float64, number int, label, nowBadge string, selected bool) string {
+	cardBG := colorPickerCard
+	cardBorder := colorPickerDivider
+	if selected {
+		cardBG = colorPickerSelUnfocused
+		cardBorder = colorPickerSelUnfocusBorder
+	}
+	var parts strings.Builder
+	parts.WriteString(svgRect(x+0.5, y+0.5, pRightW-1, pDesktopRowH-1, cardBG, cardBorder, pCardRadius, ""))
+
+	badgeX := x + 10
+	badgeY := y + (pDesktopRowH-pBadgeSize)/2
+	parts.WriteString(pickerKeyBadge(badgeX, badgeY, fmt.Sprintf("%d", number), false))
+
+	textX := badgeX + pBadgeSize + 7
+	parts.WriteString(svgText(textX, y+19.8, label, 10.5, colorPickerTextPrimary, "600", "", ""))
+
+	if nowBadge != "" {
+		const (
+			pillW = 32.0
+			pillH = 16.0
+		)
+		pillX := x + pRightW - 9 - pillW
+		pillY := y + (pDesktopRowH-pillH)/2
+		parts.WriteString(svgRect(pillX, pillY, pillW, pillH, colorPickerAccentSoftBG, "", pillH/2, ""))
+		parts.WriteString(svgText(pillX+pillW/2, pillY+11.2, nowBadge, 8.8, colorPickerAccent, "700", "middle", ""))
+	}
+	return parts.String()
+}
+
+func hintKeyWidth(k string) float64 {
+	switch k {
+	case "↑↓":
+		return 22
+	case "Tab":
+		return 25
+	case "←→":
+		return 25
+	case "1-9":
+		return 22
+	case "Enter":
+		return 32
+	case "Esc":
+		return 24
+	default:
+		return max(20, float64(utf8.RuneCountInString(k))*6+8)
+	}
+}
+
+func hintLabelWidth(s string) float64 {
+	w := 0.0
+	for _, r := range s {
+		if r > 0x2E80 {
+			w += 10.0
+		} else {
+			w += 5.8
+		}
+	}
+	return w
+}
+
 func picker(lang string, b Box, anim *Anim) string {
 	t := pickSceneTexts[lang]
 	pt := PickerTexts[lang]
 	var parts strings.Builder
-	parts.WriteString(windowFrame(b, pCaption, colorTitleBG, colorFace))
 
-	// caption: default icon, title, close button only
-	parts.WriteString(svgRect(b.X+11, b.Y+9, 13, 11, "#ffffff", "#5f6368", 1.5, `stroke-width="1"`))
-	parts.WriteString(svgRect(b.X+11, b.Y+9, 13, 3, "#5f6368", "", 0, ""))
-	parts.WriteString(svgText(b.X+32, b.Y+19.5, pt.Title, 12, colorInk, "", "", ""))
-	parts.WriteString(captionButtons(b.right(), b.Y, pCaption, true))
+	// Seamless rounded Windows 11 DWM frame (caption and body share window_bg).
+	fmt.Fprintf(&parts, `<g filter="url(#shadow)">%s</g>`,
+		svgRect(b.X, b.Y, b.W, b.H, colorPickerBG, colorPickerBorder, pRadius, ""))
+
+	// Title bar: app icon, subtle title text, close button only.
+	parts.WriteString(pickerAppIcon(b.X+12, b.Y+7))
+	parts.WriteString(svgText(b.X+32, b.Y+18, pt.Title, 11, colorPickerTextSub, "", "", ""))
+	closeX := b.right() - 20
+	closeY := b.Y + pCaption/2
+	fmt.Fprintf(&parts, `<path d="M%s %sl9 9m0-9l-9 9" stroke="%s" stroke-width="1.1"/>`,
+		fmtNum(closeX-4.5), fmtNum(closeY-4.5), colorPickerTextSub)
 
 	cx, cy := b.X, b.Y+pCaption
-	leftX := cx + pMargin
-	rightX := leftX + pLeftW + pGap
-	base := func(y float64) float64 { return y + pLine - 3.5 }
+	leftX := cx + pPadX
+	rightX := leftX + pLeftW + pColGap
 
-	parts.WriteString(svgText(leftX, base(cy+pYURL), sampleURL, pFont, colorInk, "", "", ""))
-	parts.WriteString(svgText(leftX, base(cy+pYHead), focusMark+pt.HeadBrowser, pFont, colorInk, "", "", ""))
-	parts.WriteString(svgText(rightX, base(cy+pYHead), pt.HeadDesktop, pFont, colorInk, "", "", ""))
+	// URL header pill with globe icon and scheme/host/rest highlighting.
+	pillY := cy + pPadTop
+	parts.WriteString(svgRect(leftX+0.5, pillY+0.5, pInnerW-1, pURLPillH-1, colorPickerURLBG, colorPickerURLBorder, pPillRadius, ""))
+	gx, gy, gr := leftX+17, pillY+pURLPillH/2, 5.5
+	fmt.Fprintf(&parts, `<circle cx="%s" cy="%s" r="%s" fill="none" stroke="%s" stroke-width="1.15"/>`,
+		fmtNum(gx), fmtNum(gy), fmtNum(gr), colorPickerAccent)
+	fmt.Fprintf(&parts, `<ellipse cx="%s" cy="%s" rx="2.6" ry="%s" fill="none" stroke="%s" stroke-width="1.05"/>`,
+		fmtNum(gx), fmtNum(gy), fmtNum(gr), colorPickerAccent)
+	fmt.Fprintf(&parts, `<path d="M%s %sH%s" stroke="%s" stroke-width="1.05"/>`,
+		fmtNum(gx-gr), fmtNum(gy), fmtNum(gx+gr), colorPickerAccent)
+	fmt.Fprintf(&parts,
+		`<text x="%s" y="%s" font-size="11.5"><tspan font-size="10.5" fill="%s">https://</tspan>`+
+			`<tspan font-weight="700" fill="%s">example.com</tspan><tspan fill="%s">/</tspan></text>`,
+		fmtNum(leftX+30), fmtNum(pillY+18), colorPickerTextMuted, colorPickerTextPrimary, colorPickerTextSub)
 
-	// lists
-	ly := cy + pYList
-	parts.WriteString(svgRect(leftX+0.5, ly+0.5, pLeftW-1, pListH-1, "#ffffff", "#828790", 0, ""))
-	parts.WriteString(svgRect(rightX+0.5, ly+0.5, pRightW-1, pListH-1, "#ffffff", "#828790", 0, ""))
+	// Header divider.
+	fmt.Fprintf(&parts, `<path d="M%s %sH%s" stroke="%s"/>`,
+		fmtNum(b.X+1), fmtNum(cy+pHeaderDivY+0.5), fmtNum(b.right()-1), colorPickerDivider)
 
+	// Column headers (left focused with accent dot; both show counts).
+	headY := cy + pHeadY
+	countText := fmt.Sprintf(countFmt[lang], pRows)
+	fmt.Fprintf(&parts, `<circle cx="%s" cy="%s" r="2.5" fill="%s"/>`,
+		fmtNum(leftX+6), fmtNum(headY+pColHeadH/2), colorPickerAccent)
+	parts.WriteString(svgText(leftX+13, headY+12.3, pt.HeadBrowser, 10.5, colorPickerAccent, "700", "", ""))
+	parts.WriteString(svgText(leftX+pLeftW-4, headY+12.3, countText, 9.8, colorPickerTextMuted, "", "end", ""))
+	parts.WriteString(svgText(rightX+4, headY+12.3, pt.HeadDesktop, 10.5, colorPickerTextSub, "700", "", ""))
+	parts.WriteString(svgText(rightX+pRightW-4, headY+12.3, countText, 9.8, colorPickerTextMuted, "", "end", ""))
+
+	// Left column: browser & profile cards (rows 0 and 1 switch selection at tRow2).
+	listY := cy + pListY
 	browsers := [3]string{"Google Chrome", "Google Chrome", "Microsoft Edge"}
-	rows := [3]string{}
-	for i := range browsers {
-		rows[i] = fmt.Sprintf("%d%s%s%s%s", i+1, numberGap, browsers[i], profileSep, t.Profiles[i])
-	}
-	dLabel := desktopLabel[lang]
-	desktopRows := [3]string{
-		fmt.Sprintf("2%s%s (%s)", numberGap, thisDesktop[lang], fmt.Sprintf(dLabel, 2)),
-		fmt.Sprintf("1%s%s", numberGap, fmt.Sprintf(dLabel, 1)),
-		fmt.Sprintf("3%s%s", numberGap, fmt.Sprintf(dLabel, 3)),
-	}
-	rowY := [3]float64{ly + 2, ly + 2 + pItem, ly + 2 + 2*pItem}
+	avatarColors := [3]string{"#0d9488", "#2563eb", "#7c3aed"}
+	portraits := [3]bool{false, true, false}
 
 	on1 := anim.shown([][2]float64{{0.0, tRow2}, {tPickerOut[1], Duration}}, 0, 0)
 	on2 := anim.shown([][2]float64{{tRow2, tPickerOut[1]}}, 0, 0)
-	for i, label := range rows {
-		y := rowY[i]
-		if i == 0 || i == 1 {
-			sel, unsel := on1, on2
-			if i == 1 {
-				sel, unsel = on2, on1
-			}
-			fmt.Fprintf(&parts, `<g class="%s">%s%s%s</g>`,
-				sel,
-				svgRect(leftX+2, y, pLeftW-4, pItem, colorSelect, "", 0, ""),
-				svgRect(leftX+2.5, y+0.5, pLeftW-5, pItem-1, "none", "#ffffff", 0, dottedStroke),
-				svgText(leftX+5, y+14, label, pFont, "#ffffff", "", "", ""),
-			)
-			fmt.Fprintf(&parts, `<g class="%s">%s</g>`,
-				unsel,
-				svgText(leftX+5, y+14, label, pFont, colorInk, "", "", ""),
-			)
-		} else {
-			parts.WriteString(svgText(leftX+5, y+14, label, pFont, colorInk, "", "", ""))
+	for i := range pRows {
+		ry := listY + float64(i)*(pBrowserRowH+pRowGap)
+		switch i {
+		case 0:
+			fmt.Fprintf(&parts, `<g class="%s">%s</g>`, on1,
+				pickerBrowserCard(leftX, ry, i, t.Profiles[i], t.Emails[i], browsers[i], avatarColors[i], portraits[i], true))
+			fmt.Fprintf(&parts, `<g class="%s">%s</g>`, on2,
+				pickerBrowserCard(leftX, ry, i, t.Profiles[i], t.Emails[i], browsers[i], avatarColors[i], portraits[i], false))
+		case 1:
+			fmt.Fprintf(&parts, `<g class="%s">%s</g>`, on2,
+				pickerBrowserCard(leftX, ry, i, t.Profiles[i], t.Emails[i], browsers[i], avatarColors[i], portraits[i], true))
+			fmt.Fprintf(&parts, `<g class="%s">%s</g>`, on1,
+				pickerBrowserCard(leftX, ry, i, t.Profiles[i], t.Emails[i], browsers[i], avatarColors[i], portraits[i], false))
+		default:
+			parts.WriteString(pickerBrowserCard(leftX, ry, i, t.Profiles[i], t.Emails[i], browsers[i], avatarColors[i], portraits[i], false))
 		}
 	}
-	for i, label := range desktopRows {
-		y := rowY[i]
-		fill := colorInk
+
+	// Right column: desktop cards (current Desktop 2 first and selected, unfocused).
+	dLabel := desktopLabel[lang]
+	desktopNums := [3]int{2, 1, 3}
+	for i, n := range desktopNums {
+		ry := listY + float64(i)*(pDesktopRowH+pRowGap)
+		nowBadge := ""
 		if i == 0 {
-			parts.WriteString(svgRect(rightX+2, y, pRightW-4, pItem, colorSelect, "", 0, ""))
-			fill = "#ffffff"
+			nowBadge = currentDesktopBadge[lang]
 		}
-		parts.WriteString(svgText(rightX+5, y+14, label, pFont, fill, "", "", ""))
+		parts.WriteString(pickerDesktopCard(rightX, ry, n, fmt.Sprintf(dLabel, n), nowBadge, i == 0))
 	}
 
-	parts.WriteString(svgText(leftX, base(cy+pYHint), pt.Hint, pFont, colorInk, "", "", ""))
+	// Footer divider, keycap shortcut hints, and rounded buttons (Cancel secondary, Open primary).
+	fy := cy + pFooterDivY
+	fmt.Fprintf(&parts, `<path d="M%s %sH%s" stroke="%s"/>`,
+		fmtNum(b.X+1), fmtNum(fy+0.5), fmtNum(b.right()-1), colorPickerDivider)
 
-	// buttons
-	by := cy + pYButton
-	okX := b.right() - pMargin - 2*pButtonW - pGap
-	cancelX := b.right() - pMargin - pButtonW
-	parts.WriteString(svgRect(okX+0.5, by+0.5, pButtonW-1, pButtonH-1, "#fdfdfd", "#0067c0", 4, `stroke-width="1.5"`))
-	parts.WriteString(svgText(okX+pButtonW/2, by+16.5, pt.OK, pFont, colorInk, "", "middle", ""))
-	parts.WriteString(svgRect(cancelX+0.5, by+0.5, pButtonW-1, pButtonH-1, "#fdfdfd", "#c4c4c4", 4, ""))
-	parts.WriteString(svgText(cancelX+pButtonW/2, by+16.5, pt.Cancel, pFont, colorInk, "", "middle", ""))
+	const kbdH = 16.0
+	kbdY := fy + (pFooterH-kbdH)/2
+	hx := leftX
+	for _, grp := range pickerFooterHints[lang] {
+		for _, k := range grp.keys {
+			kw := hintKeyWidth(k)
+			parts.WriteString(svgRect(hx+0.5, kbdY+0.5, kw-1, kbdH-1, colorPickerCard, colorPickerKbdBorder, 4, ""))
+			parts.WriteString(svgText(hx+kw/2, kbdY+11.2, k, 8.5, colorPickerTextPrimary, "600", "middle", ""))
+			hx += kw + 3
+		}
+		parts.WriteString(svgText(hx+1, kbdY+11.5, grp.label, 9.2, colorPickerTextSub, "", "", ""))
+		hx += hintLabelWidth(grp.label) + 11
+	}
+
+	btnY := fy + (pFooterH-pButtonH)/2
+	okX := b.right() - pPadX - pButtonW
+	cancelX := okX - pButtonGap - pButtonW
+	parts.WriteString(svgRect(cancelX+0.5, btnY+0.5, pButtonW-1, pButtonH-1, colorPickerCard, colorPickerBtnSecBorder, pButtonRadius, ""))
+	parts.WriteString(svgText(cancelX+pButtonW/2, btnY+16.5, pt.Cancel, 10.5, colorPickerTextPrimary, "600", "middle", ""))
+	parts.WriteString(svgRect(okX, btnY, pButtonW, pButtonH, colorPickerAccent, "", pButtonRadius, ""))
+	parts.WriteString(svgText(okX+pButtonW/2, btnY+16.5, pt.OK, 10.5, "#ffffff", "600", "middle", ""))
 	return parts.String()
 }
 
@@ -339,7 +563,7 @@ func strip(lang string, t PickSceneText, pickerAt Box, pickerOn, browserOn strin
 		case 2:
 			parts.WriteString(thumbWindows([]thumbWindow{
 				{box: chatBox, fill: "#ffffff", bar: "#c9b8f5"},
-				{box: pickerAt, fill: colorFace, bar: colorTitleBG, cls: pickerOn},
+				{box: pickerAt, fill: colorPickerBG, bar: colorPickerBG, cls: pickerOn},
 				{box: browserBox, fill: "#ffffff", bar: colorBrowserBar, cls: browserOn},
 			}, x, y))
 		case 3:
@@ -433,6 +657,14 @@ func PickScene(lang string) string {
 		fmt.Fprintf(&thumbs, `<clipPath id="thumb%d">%s</clipPath>`,
 			n, svgRect(thumbX0+float64(n-1)*(thumbW+thumbGap), thumbY, thumbW, thumbH, "#000", "", 3, ""))
 	}
+	avatar1CX := at.X + pPadX + 10 + pBadgeSize + 8 + pAvatarSize/2
+	avatar1CY := at.Y + pCaption + pListY + (pBrowserRowH + pRowGap) + pBrowserRowH/2
+	avatarDef := fmt.Sprintf(
+		`<linearGradient id="avatarGrad" x1="0" y1="0" x2="1" y2="1">`+
+			`<stop offset="0" stop-color="#3b82f6"/><stop offset="1" stop-color="#1d4ed8"/></linearGradient>`+
+			`<clipPath id="avatar1"><circle cx="%s" cy="%s" r="%s"/></clipPath>`,
+		fmtNum(avatar1CX), fmtNum(avatar1CY), fmtNum(pAvatarSize/2),
+	)
 
 	styleLines := make([]string, 0, len(anim.rules)+2)
 	styleLines = append(styleLines, fmt.Sprintf("text{font-family:%s}", uiFont))
@@ -450,7 +682,7 @@ func PickScene(lang string) string {
 			`<stop offset="1" stop-color="#7ea7d8"/></linearGradient>`+
 			`<filter id="shadow" x="-10%%" y="-10%%" width="120%%" height="130%%"><feDropShadow dx="0" dy="3" `+
 			`stdDeviation="5" flood-color="#000" flood-opacity=".28"/></filter>`+
-			"<clipPath id=\"screen\">%s</clipPath>%s</defs>\n"+
+			"<clipPath id=\"screen\">%s</clipPath>%s%s</defs>\n"+
 			"%s\n"+
 			"%s\n"+
 			"</svg>\n",
@@ -461,6 +693,7 @@ func PickScene(lang string) string {
 		strings.Join(styleLines, "\n"),
 		svgRect(0, 0, W, ScreenH, "#000", "", 0, ""),
 		thumbs.String(),
+		avatarDef,
 		svgRect(0, 0, W, H, colorStripBG, "", 0, ""),
 		strings.Join(body, "\n"),
 	)

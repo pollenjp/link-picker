@@ -10,11 +10,14 @@ link-picker is a small Windows app that asks, each time you click a link, which 
 which virtual desktop. Make it your default browser: its window comes up at the cursor, on the desktop you are on, and
 by default the link opens on that desktop.
 
-![Animation: on Desktop 2, a click on the link https://example.com/ in a chat app brings up link-picker's window at the cursor, on the same desktop. The left list, Browser and profile, holds the browser profiles (1 Google Chrome · Work, 2 Google Chrome · Personal, 3 Microsoft Edge · Testing); the right list, Desktop, the desktops, with This desktop (Desktop 2) first and selected. The down arrow key moves to Google Chrome · Personal and Enter opens the link: a Chrome window of the Personal profile opens in front, on Desktop 2. The strip under the screen shows Desktops 1 to 3, with Desktop 2 current all along, though Desktop 1 has a Chrome window of its own.](docs/images/readme-1-pick.en.svg)
+![Animation: on Desktop 2, a click on the link https://example.com/ in a chat app brings up link-picker's window at the cursor, on the same desktop, showing the URL at the top. The left list, Browser and profile, holds profile cards with rounded avatars and browser badges (1 Work in Google Chrome, 2 Personal in Google Chrome, 3 Testing in Microsoft Edge); the right list, Desktop, holds desktop cards with Desktop 2 marked Now first and selected. The down arrow key moves to Personal (Google Chrome) and Enter opens the link: a Chrome window of the Personal profile opens in front, on Desktop 2. The strip under the screen shows Desktops 1 to 3, with Desktop 2 current all along, though Desktop 1 has a Chrome window of its own.](docs/images/readme-1-pick.en.svg)
 
 - **Every profile.** It lists the profiles of the Chromium-based browsers it knows, read from each browser's
   `Local State` file: Google Chrome and Microsoft Edge (each with Beta, Dev and Canary), Brave (with Beta and Nightly),
   Vivaldi and Chromium. Other browsers get one row each.
+- **Modern Windows 11 picker UI.** The picker window follows Windows dark and light themes automatically, highlights
+  the URL's domain, and shows each profile's avatar (its signed-in profile picture or theme-colored initial) with a
+  browser badge.
 - **This desktop by default.** It opens the link in a window of that profile on the current desktop, or in a new
   window there. Without link-picker, the default browser opens the link in the window you used last, maybe on another
   desktop, and Windows takes you there. (Other browsers get the URL alone, and choose the window themselves.)
@@ -129,11 +132,14 @@ To build the exe yourself, see [Build](#build).
 
 ### Pick a profile and a desktop
 
-Click a link in an app. link-picker's window comes up at the cursor, in front, on the current desktop:
+Click a link in an app. link-picker's window comes up at the cursor, in front, on the current desktop, matching your
+Windows dark or light theme and highlighting the URL's domain at the top:
 
-- the left list, Browser and profile, has a row for each profile: `Google Chrome · <profile's name>  <email>`, in the
-  order and with the rows you chose in the [settings](#settings);
-- the right list, Desktop, starts with This desktop, then the other desktops in the order of Task View.
+- the left list, Browser and profile, shows a two-line card for each profile — its profile picture (or theme-colored
+  initial) with a browser badge, the profile name on the first line, and `<email> · <browser>` (or `<browser>`) on the
+  second — in the order and with the rows you chose in the [settings](#settings);
+- the right list, Desktop, puts the current desktop first (marked `Now`), followed by the other desktops in the order
+  of Task View.
 
 | Key | What it does |
 | --- | --- |
@@ -292,7 +298,10 @@ link-picker uses public, documented Windows APIs only. It does not use the undoc
   URLs only, and passes the URL to a Chromium-based browser after `--`.
 - **Browsers and profiles.** The browsers come from `StartMenuInternet` (HKLM, its 32-bit view, and HKCU). The profiles
   of the Chromium-based browsers it knows come from `profile.info_cache` in the `Local State` file of their
-  `User Data` folder.
+  `User Data` folder, including each profile's picture file and theme color.
+- **Picker window.** Rendered with Win32, Windows 11 DWM attributes, Direct2D, DirectWrite and WIC, following Windows'
+  `AppsUseLightTheme` setting automatically. Profile pictures and browser executable icons are decoded asynchronously
+  on a background thread so the popup appears immediately with fallback avatars.
 - **Desktops.** Their order and names come from the registry values that Explorer keeps under
   `HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\VirtualDesktops`. These are not a documented interface and
   may change. The current desktop is the registry value `CurrentVirtualDesktop`, checked against the desktop of
@@ -316,8 +325,9 @@ link-picker uses public, documented Windows APIs only. It does not use the undoc
 The design notes (in Japanese) are in
 [docs/superpowers/specs/2026-12-13-link-picker-design.md](docs/superpowers/specs/2026-12-13-link-picker-design.md),
 [docs/superpowers/specs/2026-12-14-settings-design.md](docs/superpowers/specs/2026-12-14-settings-design.md) (settings),
-[docs/superpowers/specs/2026-12-15-installer-design.md](docs/superpowers/specs/2026-12-15-installer-design.md) (installer and releases), and
-[docs/superpowers/specs/2026-12-22-history-tray-design.md](docs/superpowers/specs/2026-12-22-history-tray-design.md) (history and system tray).
+[docs/superpowers/specs/2026-12-15-installer-design.md](docs/superpowers/specs/2026-12-15-installer-design.md) (installer and releases),
+[docs/superpowers/specs/2026-12-22-history-tray-design.md](docs/superpowers/specs/2026-12-22-history-tray-design.md) (history and system tray), and
+[docs/superpowers/specs/2026-12-26-modern-picker-ui-design.md](docs/superpowers/specs/2026-12-26-modern-picker-ui-design.md) (modern picker UI and profile icons).
 
 ## Build
 

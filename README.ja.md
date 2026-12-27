@@ -7,9 +7,10 @@ English: [README.md](README.md)
 
 link-picker は、リンクを押すたびに、開くブラウザの profile と仮想デスクトップ (以下 desktop) を選ばせる Windows の小さなアプリです。既定のブラウザにしておくと、選ぶ窓がカーソルの所に今の desktop で出て、既定ではその desktop でリンクを開きます。
 
-![アニメーション: desktop 2 のチャットの app で https://example.com/ のリンクを押すと、link-picker の選ぶ窓がカーソルの所に、同じ desktop で出る。左の列にブラウザの profile (1 Google Chrome · 仕事、2 Google Chrome · 個人、3 Microsoft Edge · 試験)、右の列に desktop が並び、この desktop (デスクトップ 2) が先頭で選ばれている。↓ キーで Google Chrome · 個人 に移り、Enter で開くと、個人の profile の Chrome の窓が desktop 2 の手前に開く。画面の下の帯には desktop 1〜3 が並び、desktop 1 にも Chrome の窓があるが、今の desktop は初めから終わりまで 2 のまま。](docs/images/readme-1-pick.ja.svg)
+![アニメーション: desktop 2 のチャットの app で https://example.com/ のリンクを押すと、上部に URL を強調表示した link-picker の選ぶ窓がカーソルの所に、同じ desktop で出る。左の列「開くブラウザ」には丸型アバターとブラウザバッジ付きの profile カード (1 仕事・Google Chrome、2 個人・Google Chrome、3 試験・Microsoft Edge)、右の列「開く desktop」には desktop のカードが並び、「いま」の印が付いたデスクトップ 2 が先頭で選ばれている。↓ キーで 2 の個人 (Google Chrome) に移り、Enter で開くと、個人の profile の Chrome の窓が desktop 2 の手前に開く。画面の下の帯には desktop 1〜3 が並び、desktop 1 にも Chrome の窓があるが、今の desktop は初めから終わりまで 2 のまま。](docs/images/readme-1-pick.ja.svg)
 
 - **profile を全部並べる。** 知っている Chromium 系のブラウザの profile を、ブラウザごとの `Local State` のファイルから読んで並べます: Google Chrome と Microsoft Edge (それぞれ Beta・Dev・Canary も)・Brave (Beta・Nightly も)・Vivaldi・Chromium。ほかのブラウザは 1 行ずつ並べます。
+- **Windows 11 に馴染む選ぶ窓。** Windows のダーク / ライトテーマに自動で追従し、URL のドメインを強調表示します。各行にはプロファイル画像 (無ければテーマカラーの頭文字アバター) とブラウザのミニバッジを表示します。
 - **既定は「この desktop」。** 今の desktop にあるその profile の窓か、今の desktop の新しい窓で開きます。link-picker が無いと、既定のブラウザは最後に使った窓 (ほかの desktop にあることもある) で開き、Windows がその desktop へ移ってしまいます
   (ほかのブラウザには URL だけを渡し、どの窓で開くかはブラウザが決めます)。
 - **ほかの desktop も選べる。** ほかの desktop を選ぶと、そこへ移ってから開きます。
@@ -110,10 +111,10 @@ exe を自分で作るなら、[作り方](#作り方) へ。
 
 ### profile と desktop を選ぶ
 
-アプリでリンクを押すと、link-picker の窓がカーソルの所に、手前に、今の desktop で出ます。
+アプリでリンクを押すと、link-picker の窓がカーソルの所に、手前に、今の desktop で出ます。Windows のダーク / ライトテーマに自動で追従し、上部に URL のドメインを強調表示します。
 
-- 左の列「開くブラウザ」には、profile ごとの行が、[設定](#設定)で選んだ行と並びで並びます: `Google Chrome · <profile の名前>  <メール>`
-- 右の列「開く desktop」は「この desktop」が先頭で、その後にほかの desktop がタスク ビューの順に並びます
+- 左の列「開くブラウザ」には、profile ごとのカードが、[設定](#設定)で選んだ行と並びで並びます。プロファイル画像 (無ければテーマカラーの頭文字) とブラウザのミニバッジ、1 段目に profile 名、2 段目に `<メール> · <ブラウザ名>` (メールが無ければ `<ブラウザ名>`) を表示します
+- 右の列「開く desktop」は今の desktop (`いま` の印付き) が先頭で、その後にほかの desktop がタスク ビューの順に並びます
 
 | キー | すること |
 | --- | --- |
@@ -251,7 +252,8 @@ interface (`IVirtualDesktopManagerInternal` など) は使いません。
   Chrome・Edge と同じく、登録するコマンドは `"<exe>" --single-argument %1` です。link-picker は生のコマンド ラインの残りを
   1 つの URL として読むので、引用符を含む URL が引数を足すことはできません。URL は `http`・`https` だけを受け、Chromium 系のブラウザには `--` の後ろに渡します。
 - **ブラウザと profile。** ブラウザは `StartMenuInternet` (HKLM・その 32 bit の view・HKCU) から読みます。知っている
-  Chromium 系のブラウザの profile は、`User Data` のフォルダの `Local State` のファイルの `profile.info_cache` から読みます。
+  Chromium 系のブラウザの profile は、`User Data` のフォルダの `Local State` のファイルの `profile.info_cache` から、プロファイル画像ファイル名やテーマカラーとあわせて読みます。
+- **選ぶ窓。** Win32・Windows 11 の DWM 属性・Direct2D・DirectWrite・WIC で描画し、Windows の `AppsUseLightTheme` に自動で追従します。プロファイル画像とブラウザ本体の exe アイコンはバックグラウンドスレッドで非同期にデコードするため、初回はフォールバックのアバターで即座に表示し、読み込みが終わり次第差し替えます。
 - **desktop。** 並びと名前は、Explorer が `HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\VirtualDesktops` に置くレジストリの値から読みます。ここは文書のある interface ではなく、変わることがあります。今の desktop は、レジストリの値
   `CurrentVirtualDesktop` を、link-picker 自身の窓の desktop (`IVirtualDesktopManager::GetWindowDesktopId`) で確かめたものです。
 - **この desktop。** 知っている Chromium 系のブラウザでは、link-picker は選んだブラウザの exe のトップレベルの窓を並べ、窓ごとの profile を AppUserModelID
@@ -266,7 +268,8 @@ interface (`IVirtualDesktopManagerInternal` など) は使いません。
 [docs/superpowers/specs/2026-12-13-link-picker-design.md](docs/superpowers/specs/2026-12-13-link-picker-design.md)、設定については
 [docs/superpowers/specs/2026-12-14-settings-design.md](docs/superpowers/specs/2026-12-14-settings-design.md)、インストーラーと release については
 [docs/superpowers/specs/2026-12-15-installer-design.md](docs/superpowers/specs/2026-12-15-installer-design.md)、履歴とトレイ常駐については
-[docs/superpowers/specs/2026-12-22-history-tray-design.md](docs/superpowers/specs/2026-12-22-history-tray-design.md) にあります。
+[docs/superpowers/specs/2026-12-22-history-tray-design.md](docs/superpowers/specs/2026-12-22-history-tray-design.md)、選ぶ窓の現代風 UI とプロファイルアイコンについては
+[docs/superpowers/specs/2026-12-26-modern-picker-ui-design.md](docs/superpowers/specs/2026-12-26-modern-picker-ui-design.md) にあります。
 
 ## 作り方
 
