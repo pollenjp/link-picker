@@ -17,7 +17,8 @@ use common::{EXE, Running, Sandbox, exit_code, may_use_the_screen, wait_for};
 use serde_json::{Value, json};
 use windows::Win32::Foundation::{HWND, LPARAM, POINT, RECT, WPARAM};
 use windows::Win32::Graphics::Gdi::{
-    ClientToScreen, GetMonitorInfoW, MONITOR_DEFAULTTOPRIMARY, MONITORINFO, MonitorFromPoint,
+    ClientToScreen, GetDC, GetMonitorInfoW, GetPixel, MONITOR_DEFAULTTOPRIMARY, MONITORINFO,
+    MonitorFromPoint, ReleaseDC,
 };
 use windows::Win32::UI::HiDpi::{
     DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, GetDpiForWindow, SetProcessDpiAwarenessContext,
@@ -28,9 +29,8 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
     VK_RETURN,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    CURSORINFO, FindWindowW, GetClientRect, GetCursorInfo, GetCursorPos, GetWindowRect,
-    GetWindowThreadProcessId, IDC_HAND, IsWindow, IsWindowVisible, IsZoomed, LoadCursorW,
-    PostMessageW, SetCursorPos, WM_CLOSE, WM_KEYDOWN, WindowFromPoint,
+    FindWindowW, GetClientRect, GetCursorPos, GetWindowRect, GetWindowThreadProcessId, IsWindow,
+    IsWindowVisible, IsZoomed, PostMessageW, SetCursorPos, WM_CLOSE, WM_KEYDOWN, WindowFromPoint,
 };
 use windows::core::{PCWSTR, w};
 use windows_registry::CURRENT_USER;
@@ -248,6 +248,20 @@ impl Picker {
         }
     }
 
+    /// 画面に出ている「開く」の地の色 (0xRRGGBB)。字とカーソルの掛からない、左の端の近くを読む。
+    fn open_button_color(&self) -> u32 {
+        let ok = self.open_button();
+        let height = ok.bottom - ok.top;
+        // SAFETY: 画面の DC を借りて 1 点を読み、すぐ返すだけ。
+        let bgr = unsafe {
+            let dc = GetDC(None);
+            let color = GetPixel(dc, ok.left + height / 3, ok.top + height / 2);
+            ReleaseDC(None, dc);
+            color.0
+        };
+        (bgr & 0xff) << 16 | bgr & 0xff00 | (bgr >> 16) & 0xff
+    }
+
     /// カーソルを動かさずに、左のボタンを押して放す。
     fn click(&self) {
         // SAFETY: カーソルの下の窓を読むだけ。ほかの窓は押さない。
@@ -296,6 +310,15 @@ impl Drop for Picker {
         // SAFETY: 残っていれば閉じる知らせを置くだけ (もう無ければ失敗するだけ)。
         let _ = unsafe { PostMessageW(Some(self.hwnd), WM_CLOSE, WPARAM(0), LPARAM(0)) };
     }
+}
+
+/// カーソルが上にあるときの「開く」の色 (`src/win/theme.rs` の accent_btn_hover)。
+fn hover_color() -> u32 {
+    let light = CURRENT_USER
+        .open(r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize")
+        .and_then(|k| k.get_u32("AppsUseLightTheme"))
+        .unwrap_or(1);
+    if light == 0 { 0x25_63EB } else { 0x1D_4ED8 }
 }
 
 fn inside(r: RECT, p: POINT) -> bool {
@@ -373,21 +396,17 @@ fn with_room_around_the_window_comes_to_the_cursor() {
         (aim.0 - at.x).abs() <= 1 && (aim.1 - at.y).abs() <= 1,
         "{at:?} at the aim {aim:?} of {ok:?}"
     );
-    // カーソルを動かさなくても、窓は「開く」の上にカーソルがあると分かっている (手の形になる)
-    // SAFETY: カーソルの形を読むだけ。
-    let hand = unsafe { LoadCursorW(None, IDC_HAND) }.unwrap();
-    let shape = || {
-        let mut info = CURSORINFO {
-            cbSize: std::mem::size_of::<CURSORINFO>() as u32,
-            ..Default::default()
-        };
-        // SAFETY: 大きさを入れた構造体に書かせるだけ。
-        unsafe { GetCursorInfo(&mut info) }.unwrap();
-        info.hCursor
-    };
+    // カーソルを動かさなくても、窓は「開く」の上にカーソルがあると分かっている。hover の色で見る (マウスの無い runner では、
+    // カーソルの形は読めない)
+    let hover = hover_color();
+    let mut color = 0;
+    let lit = wait_for(LIMIT, || {
+        color = p.open_button_color();
+        color == hover
+    });
     assert!(
-        wait_for(LIMIT, || shape() == hand),
-        "a hand over the button"
+        lit,
+        "Open is {color:#08x}, not {hover:#08x} as under the cursor"
     );
     p.cancel();
 }
