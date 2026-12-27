@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.1.3 — 2026-12-27
+
+Modernizes the link picker popup UI with Direct2D rendering, automatic OS theme following, and asynchronous
+browser/profile icons, and migrates release/distribution scripts to pure Go tools.
+
+- **Modern picker popup UI.** Rebuilt the picker popup with Windows 11 DWM rounded corners and a unified title bar
+  plus Direct2D / DirectWrite custom rendering, featuring a color-coded URL header pill, two-line browser profile
+  cards, current-desktop badges, custom scrollbars, keycap shortcut hints, and PerMonitorV2 DPI scaling while
+  keeping full keyboard and mouse shortcut compatibility.
+- **Automatic OS theme following.** Follows the Windows light/dark app theme (`AppsUseLightTheme`) at startup and
+  updates live on system theme changes (`WM_SETTINGCHANGE`).
+- **Asynchronous browser and profile icons.** Loads Chromium GAIA profile photos (circularly masked via WIC) and
+  browser executable icons on a background worker thread, falling back immediately to theme-colored initial avatars
+  with zero new external crates.
+- **Developer tooling.** Replaced the shell/PowerShell release-notes and Windows zip scripts with pure Go
+  standard-library tools (`go tool release-notes` and `go tool windows-dist`).
+
 ## 0.1.2 — 2026-12-22
 
 Adds local link history, a history window, and an optional system tray icon with a global shortcut.
