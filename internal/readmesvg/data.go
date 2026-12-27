@@ -36,13 +36,32 @@ const (
 	colorMuted      = "#5f6368"
 	colorFrame      = "#a9adb3"
 	colorTitleBG    = "#ffffff"
-	colorFace       = "#f0f0f0" // COLOR_BTNFACE: the background of link-picker's window
-	colorSelect     = "#0078d7" // COLOR_HIGHLIGHT: a selected row of a ListBox
+	colorFace       = "#f0f0f0" // COLOR_BTNFACE: the background of the classic settings window
+	colorSelect     = "#0078d7" // COLOR_HIGHLIGHT: a selected row of a classic ListBox
 	colorLink       = "#0f6cbd"
 	colorAccent     = "#0f6cbd"
 	colorStripBG    = "#f6f8fa"
 	colorBrowserBar = "#b9c3cf" // the browser's tab strip, as the desktops' thumbnails show it
 	colorStripLine  = "#d0d7de"
+
+	// Modern picker light palette, matching Palette::for_mode(ThemeMode::Light) in src/win/theme.rs.
+	colorPickerBG               = "#f6f7fa"
+	colorPickerBorder           = "#d4dbe7"
+	colorPickerDivider          = "#e2e6ee"
+	colorPickerCard             = "#ffffff"
+	colorPickerSelFocused       = "#e8f1ff"
+	colorPickerSelFocusedBorder = "#2563eb"
+	colorPickerSelUnfocused     = "#edf0f5"
+	colorPickerSelUnfocusBorder = "#cfd6e2"
+	colorPickerURLBG            = "#eef1f6"
+	colorPickerURLBorder        = "#d8dee9"
+	colorPickerTextPrimary      = "#111827"
+	colorPickerTextSub          = "#556070"
+	colorPickerTextMuted        = "#7b8496"
+	colorPickerAccent           = "#2563eb"
+	colorPickerAccentSoftBG     = "#dbeafe"
+	colorPickerKbdBorder        = "#cbd2df"
+	colorPickerBtnSecBorder     = "#d1d5db"
 )
 
 // PickerText holds the picker window texts copied from src/text/picker.rs.
@@ -76,20 +95,43 @@ var PickerTexts = map[string]PickerText{
 }
 
 const (
-	focusMark    = "▶ " // before the heading of the list with the focus
-	numberGap    = "  " // between a row's number and its text
-	profileSep   = " · "
-	rightPercent = 34 // the right list's share of the width
-	sampleURL    = "https://example.com/"
+	focusMark  = "▶ " // kept in src/text/picker.rs
+	numberGap  = "  " // between a row's number and its text in src/model.rs
+	profileSep = " · "
+	sampleURL  = "https://example.com/"
 )
 
+type pickerHintGroup struct {
+	keys  []string
+	label string
+}
+
 var (
-	thisDesktop  = map[string]string{"en": "This desktop", "ja": "この desktop"}
-	desktopLabel = map[string]string{"en": "Desktop %d", "ja": "デスクトップ %d"}
-	desktopFmt   = map[string]string{"en": "Desktop {}", "ja": "デスクトップ {}"}
-	langVariant  = map[string]string{"en": "En", "ja": "Ja"}
-	langName     = map[string]string{"en": "English", "ja": "日本語"}
-	readmeFiles  = map[string]string{"en": "README.md", "ja": "README.ja.md"}
+	thisDesktop         = map[string]string{"en": "This desktop", "ja": "この desktop"}
+	currentDesktopBadge = map[string]string{"en": "Now", "ja": "いま"}
+	desktopLabel        = map[string]string{"en": "Desktop %d", "ja": "デスクトップ %d"}
+	desktopFmt          = map[string]string{"en": "Desktop {}", "ja": "デスクトップ {}"}
+	countFmt            = map[string]string{"en": "%d", "ja": "%d 件"}
+	langVariant         = map[string]string{"en": "En", "ja": "Ja"}
+	langName            = map[string]string{"en": "English", "ja": "日本語"}
+	readmeFiles         = map[string]string{"en": "README.md", "ja": "README.ja.md"}
+
+	pickerFooterHints = map[string][]pickerHintGroup{
+		"en": {
+			{keys: []string{"↑↓"}, label: "Select"},
+			{keys: []string{"Tab", "←→"}, label: "List"},
+			{keys: []string{"1-9"}, label: "Row"},
+			{keys: []string{"Enter"}, label: "Open"},
+			{keys: []string{"Esc"}, label: "Cancel"},
+		},
+		"ja": {
+			{keys: []string{"↑↓"}, label: "選ぶ"},
+			{keys: []string{"Tab", "←→"}, label: "列"},
+			{keys: []string{"1-9"}, label: "番号"},
+			{keys: []string{"Enter"}, label: "開く"},
+			{keys: []string{"Esc"}, label: "やめる"},
+		},
+	}
 )
 
 // WindowText holds the settings window texts copied from src/text/settings.rs.
@@ -210,6 +252,7 @@ type PickSceneText struct {
 	Msg2     Message
 	Compose  string
 	Profiles [3]string
+	Emails   [3]string
 	Chip     [2]string
 	Steps    [4]string
 	Tab      string
@@ -219,18 +262,19 @@ var pickSceneTexts = map[string]PickSceneText{
 	"en": {
 		Title: "link-picker: open a link in the profile and on the desktop you pick",
 		Desc: "Animation: on Desktop 2, a click on the link https://example.com/ in a chat app brings up link-picker's " +
-			"window at the cursor, on the same desktop. The left list, Browser and profile, holds the browser " +
-			"profiles (1 Google Chrome · Work, 2 Google Chrome · Personal, 3 Microsoft Edge · Testing); the right " +
-			"list, Desktop, the desktops, with This desktop (Desktop 2) first and selected. The down arrow key moves " +
-			"to Google Chrome · Personal and Enter opens the link: a Chrome window of the Personal profile opens in " +
-			"front, on Desktop 2. The strip under the screen shows Desktops 1 to 3, with Desktop 2 current all along, " +
-			"though Desktop 1 has a Chrome window of its own.",
+			"window at the cursor, on the same desktop, showing the URL at the top. The left list, Browser and profile, " +
+			"holds profile cards with rounded avatars and browser badges (1 Work in Google Chrome, 2 Personal in Google " +
+			"Chrome, 3 Testing in Microsoft Edge); the right list, Desktop, holds desktop cards with Desktop 2 marked " +
+			"Now first and selected. The down arrow key moves to Personal (Google Chrome) and Enter opens the link: a " +
+			"Chrome window of the Personal profile opens in front, on Desktop 2. The strip under the screen shows " +
+			"Desktops 1 to 3, with Desktop 2 current all along, though Desktop 1 has a Chrome window of its own.",
 		App:      "Chat",
 		Channels: [2]string{"# general", "# random"},
 		Msg1:     Message{Who: "Alex", When: "9:41", Body: "Did you see the update?"},
 		Msg2:     Message{Who: "Sam", When: "9:42", Body: "Here's the page:"},
 		Compose:  "Message #general",
 		Profiles: [3]string{"Work", "Personal", "Testing"},
+		Emails:   [3]string{"alex@example.com", "", ""},
 		Chip:     [2]string{"P", "Personal"},
 		Steps: [4]string{
 			"Click a link in an app on Desktop 2",
@@ -242,18 +286,19 @@ var pickSceneTexts = map[string]PickSceneText{
 	},
 	"ja": {
 		Title: "link-picker: 選んだ profile と desktop でリンクを開く",
-		Desc: "アニメーション: desktop 2 のチャットの app で https://example.com/ のリンクを押すと、link-picker の選ぶ窓が" +
-			"カーソルの所に、同じ desktop で出る。左の列にブラウザの profile (1 Google Chrome · 仕事、2 Google Chrome · " +
-			"個人、3 Microsoft Edge · 試験)、右の列に desktop が並び、この desktop (デスクトップ 2) が先頭で選ばれている。" +
-			"↓ キーで Google Chrome · 個人 に移り、Enter で開くと、個人の profile の Chrome の窓が desktop 2 の手前に開く。" +
-			"画面の下の帯には desktop 1〜3 が並び、desktop 1 にも Chrome の窓があるが、今の desktop は初めから終わりまで " +
-			"2 のまま。",
+		Desc: "アニメーション: desktop 2 のチャットの app で https://example.com/ のリンクを押すと、上部に URL を強調表示した " +
+			"link-picker の選ぶ窓がカーソルの所に、同じ desktop で出る。左の列「開くブラウザ」には丸型アバターとブラウザバッジ付きの " +
+			"profile カード (1 仕事・Google Chrome、2 個人・Google Chrome、3 試験・Microsoft Edge)、右の列「開く desktop」には " +
+			"desktop のカードが並び、「いま」の印が付いたデスクトップ 2 が先頭で選ばれている。↓ キーで 2 の個人 (Google Chrome) に移り、" +
+			"Enter で開くと、個人の profile の Chrome の窓が desktop 2 の手前に開く。画面の下の帯には desktop 1〜3 が並び、" +
+			"desktop 1 にも Chrome の窓があるが、今の desktop は初めから終わりまで 2 のまま。",
 		App:      "チャット",
 		Channels: [2]string{"# 全体", "# 雑談"},
 		Msg1:     Message{Who: "Alex", When: "9:41", Body: "更新、見ました？"},
 		Msg2:     Message{Who: "Sam", When: "9:42", Body: "このページです:"},
 		Compose:  "# 全体 へのメッセージ",
 		Profiles: [3]string{"仕事", "個人", "試験"},
+		Emails:   [3]string{"alex@example.com", "", ""},
 		Chip:     [2]string{"個", "個人"},
 		Steps: [4]string{
 			"desktop 2 の app でリンクを押す",
@@ -377,15 +422,35 @@ func Sources() []SourceCheck {
 		)
 	}
 	picker = append(picker, fmt.Sprintf(`pub const FOCUS_MARK: &str = "%s";`, focusMark))
+	var pickerFmt []string
+	var pickerUI []string
+	for _, lang := range Langs {
+		v := langVariant[lang]
+		pickerFmt = append(pickerFmt, fmt.Sprintf(`Lang::%s => "%s",`, v, currentDesktopBadge[lang]))
+		for _, h := range pickerFooterHints[lang] {
+			quoted := make([]string, len(h.keys))
+			for i, k := range h.keys {
+				quoted[i] = fmt.Sprintf(`"%s"`, k)
+			}
+			pickerUI = append(pickerUI, fmt.Sprintf(`(&[%s], "%s"),`, strings.Join(quoted, ", "), h.label))
+		}
+	}
+	pickerFmt = append(pickerFmt, fmt.Sprintf(`format!("{email}`+"%s"+`{}", browser.name)`, profileSep))
+	pickerUI = append(pickerUI,
+		`Lang::Ja => format!("{count} 件"),`,
+		`Lang::En => format!("{count}"),`,
+	)
 	return []SourceCheck{
 		{Rel: "src/text/picker.rs", Needles: picker},
 		{Rel: "src/text/settings.rs", Needles: settings},
+		{Rel: "src/picker_fmt.rs", Needles: pickerFmt},
 		{
 			Rel: "src/win/picker.rs",
 			Needles: []string{
 				`w!("LinkPickerWindow")`,
 			},
 		},
+		{Rel: "src/win/picker_ui.rs", Needles: pickerUI},
 		{
 			Rel: "src/model.rs",
 			Needles: []string{

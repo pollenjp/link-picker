@@ -165,8 +165,7 @@ func (a *Anim) pulse(at, length float64) string {
 // Drawing helpers.
 
 const (
-	dottedStroke = `stroke-dasharray="1 1"` // the focus rectangle of a ListBox row
-	keyStroke    = `stroke-width="1.2"`
+	keyStroke = `stroke-width="1.2"`
 )
 
 func svgText(x, y float64, s string, size float64, fill, weight, anchor, extra string) string {
