@@ -1675,3 +1675,34 @@ fn hit_list_row(
     let within = rel_y - index as f32 * stride;
     (within <= item_h).then_some(index)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::placement::Rect;
+
+    #[test]
+    fn the_cursor_put_on_the_open_button_hits_it() {
+        for dpi in [96u32, 120, 144, 168, 192, 288] {
+            let px = |dip: f32| (dip * dpi as f32 / 96.0).round();
+            let dip = |px: f32| px * 96.0 / dpi as f32;
+            for rows in 1..=10 {
+                let (w, h) = Layout::preferred_client_size(rows, 3, 1280.0, 672.0);
+                // 窓を出すと、px に丸めたクライアントから並べ直す
+                let layout = Layout::compute(dip(px(w)), dip(px(h)));
+                let ok = layout.btn_ok;
+                let button = Rect::inside_dip((ok.left, ok.top, ok.right, ok.bottom), dpi);
+                let aim = button.aim();
+                for (x, y) in [
+                    (aim.x, aim.y),
+                    (button.left, button.top),
+                    (button.right - 1, button.bottom - 1),
+                ] {
+                    let hit = layout.hit_test(dip(x as f32), dip(y as f32), 0.0, 0.0, rows, 3);
+                    let what = format!("{dpi} DPI, {rows} rows: ({x}, {y}) in {button:?}");
+                    assert_eq!(hit, Some(HitTarget::OkButton), "{what}");
+                }
+            }
+        }
+    }
+}

@@ -9,7 +9,8 @@ use crate::model::{RowRef, ordered_rows, same_id};
 use crate::register::{PROG_ID, RegState, TrayRegState, registration_state};
 use crate::settings::catalog::{LangChoice, Name, Want, order_text, parse_order, want_text};
 use crate::settings::file::{
-    self, HIDDEN, HISTORY, HISTORY_HOTKEY, HISTORY_LIMIT, LANG, ORDER, Parsed, REMEMBER_LAST,
+    self, HIDDEN, HISTORY, HISTORY_HOTKEY, HISTORY_LIMIT, LANG, OPEN_BUTTON_AT_CURSOR, ORDER,
+    Parsed, REMEMBER_LAST,
 };
 use crate::state::Choice;
 use crate::text::Lang;
@@ -263,6 +264,7 @@ fn field_of(name: &Name) -> Option<&'static str> {
     match name {
         Name::Lang => Some(LANG),
         Name::RememberLast => Some(REMEMBER_LAST),
+        Name::OpenButtonAtCursor => Some(OPEN_BUTTON_AT_CURSOR),
         Name::History => Some(HISTORY),
         Name::HistoryLimit => Some(HISTORY_LIMIT),
         Name::HistoryHotkey => Some(HISTORY_HOTKEY),
@@ -347,6 +349,7 @@ fn file_item(
     item.value = Some(match name {
         Name::Lang => prefs.lang.code().to_string(),
         Name::RememberLast => on_off(prefs.remember_last),
+        Name::OpenButtonAtCursor => on_off(prefs.open_button_at_cursor),
         Name::History => on_off(prefs.history),
         Name::HistoryLimit => prefs.history_limit.to_string(),
         Name::HistoryHotkey => prefs.history_hotkey.canonical(),
@@ -487,8 +490,8 @@ pub fn get(ctx: &Ctx<'_>, name: &Name) -> Item {
     }
 }
 
-/// すべての設定の今の値。並びは registered・default-browser・lang・remember-last・history・history-limit・
-/// history-hotkey・`browser.<行>` (選ぶ窓の並び)・browser-order・start-menu・tray。
+/// すべての設定の今の値。並びは registered・default-browser・lang・remember-last・open-button-at-cursor・history・
+/// history-limit・history-hotkey・`browser.<行>` (選ぶ窓の並び)・browser-order・start-menu・tray。
 pub fn list(ctx: &Ctx<'_>) -> Vec<Item> {
     let parsed = read_file(ctx);
     let browsers = ctx.sys.browsers();
@@ -501,6 +504,7 @@ pub fn list(ctx: &Ctx<'_>) -> Vec<Item> {
         default_browser_item(ctx),
         file_item(ctx, &Name::Lang, &parsed, &browsers),
         file_item(ctx, &Name::RememberLast, &parsed, &browsers),
+        file_item(ctx, &Name::OpenButtonAtCursor, &parsed, &browsers),
         file_item(ctx, &Name::History, &parsed, &browsers),
         file_item(ctx, &Name::HistoryLimit, &parsed, &browsers),
         file_item(ctx, &Name::HistoryHotkey, &parsed, &browsers),
@@ -612,6 +616,7 @@ fn set_file(ctx: &Ctx<'_>, wants: &[&(Name, Want)]) -> Vec<Change> {
             match (name, want) {
                 (Name::Lang, Want::Lang(choice)) => prefs.lang = *choice,
                 (Name::RememberLast, Want::On(on)) => prefs.remember_last = *on,
+                (Name::OpenButtonAtCursor, Want::On(on)) => prefs.open_button_at_cursor = *on,
                 (Name::History, Want::On(on)) => prefs.history = *on,
                 (Name::HistoryLimit, Want::Limit(limit)) => prefs.history_limit = *limit,
                 (Name::HistoryHotkey, Want::Hotkey(hk)) => prefs.history_hotkey = *hk,
@@ -845,6 +850,39 @@ mod tests {
     }
 
     #[test]
+    fn open_button_at_cursor_is_on_by_default_and_can_be_off() {
+        let f = Fake::new();
+        let item = get(&f.ctx(), &Name::OpenButtonAtCursor);
+        assert_eq!(
+            (item.value.as_deref(), item.default),
+            (Some("on"), Some("on"))
+        );
+        assert_eq!(
+            set1(&f, Name::OpenButtonAtCursor, Want::On(false)),
+            Done::Changed
+        );
+        assert_eq!(
+            get(&f.ctx(), &Name::OpenButtonAtCursor).value.as_deref(),
+            Some("off")
+        );
+        assert_eq!(
+            set1(&f, Name::OpenButtonAtCursor, Want::On(false)),
+            Done::Already
+        );
+        assert_eq!(
+            set1(&f, Name::OpenButtonAtCursor, Want::On(true)),
+            Done::Changed
+        );
+
+        let f = Fake::new().with_settings(r#"{"openButtonAtCursor":0}"#);
+        let item = get(&f.ctx(), &Name::OpenButtonAtCursor);
+        assert_eq!(
+            (item.value.as_deref(), item.state),
+            (Some("on"), State::Ignored("0".into()))
+        );
+    }
+
+    #[test]
     fn set_order_of_effects() {
         let f = Fake::new();
         let wants = vec![
@@ -1001,6 +1039,7 @@ mod tests {
                 "default-browser",
                 "lang",
                 "remember-last",
+                "open-button-at-cursor",
                 "history",
                 "history-limit",
                 "history-hotkey",

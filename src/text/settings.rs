@@ -30,6 +30,8 @@ Settings
   lang              en | ja | default   the language of the windows and of this command line (default:
                                the display language of Windows)
   remember-last     on | off   select the last browser and profile in the window
+  open-button-at-cursor
+                    on | off   show the window with the mouse pointer on its Open button
   history           on | off | default   save opened URLs to history.json (default: on)
   history-limit     1..10000 | default   maximum number of history entries to keep (default: 500)
   history-hotkey    <keys> | off | default   global shortcut to open history (default: Ctrl+Alt+H)
@@ -61,6 +63,8 @@ In PowerShell, add `| Out-String` to wait for it and see its output (it is a GUI
   default-browser   on | off   http と https の既定が Link Picker (読むだけ。既定のアプリの設定で選ぶ)
   lang              en | ja | default   窓とこのコマンドの言葉 (default は Windows の表示言語)
   remember-last     on | off   選ぶ窓で、前に開いたブラウザと profile を選んでおく
+  open-button-at-cursor
+                    on | off   選ぶ窓を、「開く」ボタンの上にマウスカーソルが来るように出す
   history           on | off | default   開いた URL を history.json に記録する (既定: on)
   history-limit     1..10000 | default   履歴の保存件数上限 (既定: 500)
   history-hotkey    <キー> | off | default   履歴を開くグローバルショートカット (既定: Ctrl+Alt+H)
@@ -248,6 +252,7 @@ pub fn how(lang: Lang, item: &Item, effective: Lang) -> String {
             (None, true) => "(今は無い行)".to_string(),
         }),
         Name::RememberLast
+        | Name::OpenButtonAtCursor
         | Name::History
         | Name::HistoryLimit
         | Name::HistoryHotkey
@@ -409,12 +414,14 @@ pub struct WindowText {
     pub group_language: &'static str,
     /// 言語の選び場所の札。
     pub language_label: &'static str,
-    /// 前の選択の group の見出し。
-    pub group_last: &'static str,
+    /// 選ぶ窓の group の見出し。
+    pub group_picker: &'static str,
     /// `remember-last` のチェックボックス。
     pub remember_last: &'static str,
     /// 控えを消すボタン。
     pub forget_last: &'static str,
+    /// `open-button-at-cursor` のチェックボックス。
+    pub open_button_at_cursor: &'static str,
     /// ブラウザと profile の group の見出し。
     pub group_rows: &'static str,
     /// 行の注。
@@ -463,9 +470,10 @@ pub const WINDOW_EN: WindowText = WindowText {
     unregister: "Unregister",
     group_language: "Language",
     language_label: "Language of the windows and commands",
-    group_last: "Last choice",
+    group_picker: "Picker window",
     remember_last: "Select the browser and profile I opened last",
     forget_last: "Forget",
+    open_button_at_cursor: "Show it with the mouse pointer on its Open button (click again to open)",
     group_rows: "Browsers and profiles",
     rows_note: "Unchecked rows do not show in the window that picks a browser.",
     up: "Up",
@@ -496,9 +504,10 @@ pub const WINDOW_JA: WindowText = WindowText {
     unregister: "登録を外す",
     group_language: "言語",
     language_label: "窓とコマンドの言葉",
-    group_last: "前の選択",
+    group_picker: "選ぶ窓",
     remember_last: "前に開いたブラウザと profile を選んでおく",
     forget_last: "控えを消す",
+    open_button_at_cursor: "「開く」ボタンの上にマウスカーソルが来るように出す (もう一度クリックで開けます)",
     group_rows: "ブラウザと profile",
     rows_note: "チェックを外した行は、選ぶ窓に出しません。",
     up: "上へ",
@@ -671,6 +680,28 @@ mod tests {
             where_: String::new(),
             label: None,
             present: None,
+        }
+    }
+
+    #[test]
+    fn usage_names_every_setting() {
+        for name in [
+            Name::Registered,
+            Name::DefaultBrowser,
+            Name::Lang,
+            Name::RememberLast,
+            Name::OpenButtonAtCursor,
+            Name::History,
+            Name::HistoryLimit,
+            Name::HistoryHotkey,
+            Name::BrowserOrder,
+            Name::StartMenu,
+            Name::Tray,
+        ] {
+            let row = format!("\n  {}", name.text());
+            for lang in [Lang::En, Lang::Ja] {
+                assert!(usage(lang).contains(&row), "{lang:?}: {}", name.text());
+            }
         }
     }
 

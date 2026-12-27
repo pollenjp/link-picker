@@ -7,29 +7,31 @@ use std::cell::{Cell, RefCell};
 
 use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
 use windows::Win32::Graphics::Gdi::{
-    BeginPaint, EndPaint, GetMonitorInfoW, HBRUSH, InvalidateRect, MONITOR_DEFAULTTONEAREST,
-    MONITORINFO, MonitorFromPoint, PAINTSTRUCT, ScreenToClient,
+    BeginPaint, ClientToScreen, EndPaint, GetMonitorInfoW, HBRUSH, InvalidateRect,
+    MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromPoint, PAINTSTRUCT, ScreenToClient,
 };
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows::Win32::System::SystemInformation::GetTickCount;
 use windows::Win32::UI::Controls::WM_MOUSELEAVE;
 use windows::Win32::UI::HiDpi::{AdjustWindowRectExForDpi, GetDpiForWindow};
 use windows::Win32::UI::Input::Ime::{HIMC, IACE_CHILDREN, ImmAssociateContextEx};
 use windows::Win32::UI::Input::KeyboardAndMouse::{
-    GetKeyState, ReleaseCapture, SetCapture, SetFocus, TME_LEAVE, TRACKMOUSEEVENT, TrackMouseEvent,
-    VK_CONTROL, VK_DOWN, VK_END, VK_ESCAPE, VK_HOME, VK_LEFT, VK_MENU, VK_NEXT, VK_NUMPAD1,
-    VK_NUMPAD9, VK_PRIOR, VK_RETURN, VK_RIGHT, VK_TAB, VK_UP,
+    GetDoubleClickTime, GetKeyState, GetLastInputInfo, LASTINPUTINFO, ReleaseCapture, SetCapture,
+    SetFocus, TME_LEAVE, TRACKMOUSEEVENT, TrackMouseEvent, VK_CONTROL, VK_DOWN, VK_END, VK_ESCAPE,
+    VK_HOME, VK_LEFT, VK_MENU, VK_NEXT, VK_NUMPAD1, VK_NUMPAD9, VK_PRIOR, VK_RETURN, VK_RIGHT,
+    VK_TAB, VK_UP,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     CREATESTRUCTW, CS_DBLCLKS, CS_HREDRAW, CS_VREDRAW, CreateWindowExW, DefWindowProcW,
-    DestroyWindow, DispatchMessageW, GWLP_USERDATA, GetClientRect, GetCursorPos, GetMessageW,
-    GetWindowLongPtrW, HTCLIENT, HWND_NOTOPMOST, HWND_TOPMOST, IDC_ARROW, IDC_HAND, IsIconic,
-    IsWindowVisible, LoadCursorW, MSG, PostQuitMessage, RegisterClassExW, SW_RESTORE,
-    SW_SHOWNORMAL, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SetCursor,
-    SetWindowLongPtrW, SetWindowPos, ShowWindow, TranslateMessage, WA_INACTIVE, WINDOW_EX_STYLE,
-    WINDOW_STYLE, WM_ACTIVATE, WM_CAPTURECHANGED, WM_CLOSE, WM_DESTROY, WM_DPICHANGED,
-    WM_ERASEBKGND, WM_KEYDOWN, WM_LBUTTONDBLCLK, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE,
-    WM_MOUSEWHEEL, WM_NCCREATE, WM_PAINT, WM_SETCURSOR, WM_SETTINGCHANGE, WM_SIZE, WNDCLASSEXW,
-    WS_CAPTION, WS_CLIPCHILDREN, WS_EX_TOPMOST, WS_OVERLAPPED, WS_SYSMENU,
+    DestroyWindow, DispatchMessageW, GWLP_USERDATA, GetClientRect, GetCursorPos, GetMessageTime,
+    GetMessageW, GetWindowLongPtrW, HTCLIENT, HWND_NOTOPMOST, HWND_TOPMOST, IDC_ARROW, IDC_HAND,
+    IsIconic, IsWindowVisible, IsZoomed, LoadCursorW, MSG, PostQuitMessage, RegisterClassExW,
+    SW_RESTORE, SW_SHOWNORMAL, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SetCursor,
+    SetCursorPos, SetWindowLongPtrW, SetWindowPos, ShowWindow, TranslateMessage, WA_INACTIVE,
+    WINDOW_EX_STYLE, WINDOW_STYLE, WM_ACTIVATE, WM_CAPTURECHANGED, WM_CLOSE, WM_DESTROY,
+    WM_DPICHANGED, WM_ERASEBKGND, WM_KEYDOWN, WM_LBUTTONDBLCLK, WM_LBUTTONDOWN, WM_LBUTTONUP,
+    WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_NCCREATE, WM_PAINT, WM_SETCURSOR, WM_SETTINGCHANGE, WM_SIZE,
+    WNDCLASSEXW, WS_CAPTION, WS_CLIPCHILDREN, WS_EX_TOPMOST, WS_OVERLAPPED, WS_SYSMENU,
 };
 use windows::core::{HSTRING, w};
 
@@ -53,6 +55,7 @@ use crate::model::{
     initial_row, row_for_digit,
 };
 use crate::picker_fmt::{clamp_scroll, ensure_row_visible, list_content_height};
+use crate::placement::{self, Point, PressGuard, Rect};
 use crate::settings::file::Prefs;
 use crate::text::Lang;
 use crate::text::picker as text;
@@ -85,6 +88,7 @@ struct UiState {
 struct App {
     lang: Lang,
     remember_last: bool,
+    open_button_at_cursor: bool,
     history_enabled: bool,
     history_limit: usize,
     url: String,
@@ -100,6 +104,8 @@ struct App {
     icon_loader: RefCell<Option<IconLoader>>,
     outcome: Cell<Option<Outcome>>,
     busy: Cell<bool>,
+    /// 出たばかりの窓のボタンの守り (`open_button_at_cursor` のとき、窓を出す直前に入れる)。
+    guard: Cell<Option<PressGuard>>,
 }
 
 fn invalidate(app: &App) {
@@ -124,7 +130,7 @@ fn unpack_xy(lparam: LPARAM) -> (i32, i32) {
     (x, y)
 }
 
-fn cursor_monitor_work_area() -> (POINT, RECT) {
+fn cursor_monitor_work_area() -> (Point, Rect) {
     // SAFETY: カーソル位置とモニタの作業領域を読むだけ。
     unsafe {
         let mut point = POINT::default();
@@ -144,22 +150,41 @@ fn cursor_monitor_work_area() -> (POINT, RECT) {
                 bottom: 800,
             }
         };
-        (point, work)
+        (
+            Point {
+                x: point.x,
+                y: point.y,
+            },
+            Rect {
+                left: work.left,
+                top: work.top,
+                right: work.right,
+                bottom: work.bottom,
+            },
+        )
     }
 }
 
-/// カーソルのある画面の作業領域の中で、カーソルを中心に置く。
-fn place_at_cursor(hwnd: HWND, width: i32, height: i32) {
-    let (point, work) = cursor_monitor_work_area();
-    let x = (point.x - width / 2).clamp(work.left, (work.right - width).max(work.left));
-    let y = (point.y - height / 2).clamp(work.top, (work.bottom - height).max(work.top));
+/// カーソルのある画面の作業領域 `work` の中に置く。`ok` (窓の左上からの「開く」) があれば「開く」を、無ければ窓の真ん中を、
+/// カーソルに合わせる。
+fn place_at_cursor(
+    hwnd: HWND,
+    cursor: Point,
+    work: Rect,
+    (width, height): (i32, i32),
+    ok: Option<Rect>,
+) {
+    let at = match ok {
+        Some(ok) => placement::button_at_cursor(cursor, work, width, height, ok),
+        None => placement::centered(cursor, work, width, height),
+    };
     // SAFETY: 自分の窓を動かすだけ。
     unsafe {
         let _ = SetWindowPos(
             hwnd,
             Some(HWND_TOPMOST),
-            x,
-            y,
+            at.x,
+            at.y,
             width,
             height,
             SWP_NOACTIVATE,
@@ -167,7 +192,44 @@ fn place_at_cursor(hwnd: HWND, width: i32, height: i32) {
     }
 }
 
-fn window_size_for_client(client_w_dip: f32, client_h_dip: f32, dpi: u32) -> (i32, i32) {
+/// 「開く」の矩形 (クライアントの左上からの px)。
+fn ok_button(app: &App) -> Rect {
+    let ok = app.ui.borrow().layout.btn_ok;
+    Rect::inside_dip((ok.left, ok.top, ok.right, ok.bottom), app.dpi.get())
+}
+
+/// カーソルが「開く」の上に無ければ、上へ動かす (窓が左上へ広がる場所の無い所では、「開く」がカーソルから外れる)。
+fn put_cursor_on_ok(app: &App) {
+    // 並びのずれた画面の間を越えると 1 度では届かないことがあるので、着いたかを見てもう 1 度だけ動かす。
+    for _ in 0..2 {
+        let mut client = POINT::default();
+        let mut cursor = POINT::default();
+        // SAFETY: 自分の窓とカーソルの位置を読むだけ。
+        let read = unsafe {
+            ClientToScreen(app.hwnd.get(), &mut client).as_bool()
+                && GetCursorPos(&mut cursor).is_ok()
+        };
+        if !read {
+            return;
+        }
+        let ok = ok_button(app).offset(Point {
+            x: client.x,
+            y: client.y,
+        });
+        let cursor = Point {
+            x: cursor.x,
+            y: cursor.y,
+        };
+        let Some(to) = placement::cursor_to(cursor, ok) else {
+            return;
+        };
+        // SAFETY: カーソルを自分の窓の上へ動かすだけ。
+        let _ = unsafe { SetCursorPos(to.x, to.y) };
+    }
+}
+
+/// クライアントの大きさに合う窓の大きさと、窓の左上から見たクライアントの左上 (px)。
+fn window_for_client(client_w_dip: f32, client_h_dip: f32, dpi: u32) -> (i32, i32, Point) {
     let mut rect = RECT {
         left: 0,
         top: 0,
@@ -176,7 +238,11 @@ fn window_size_for_client(client_w_dip: f32, client_h_dip: f32, dpi: u32) -> (i3
     };
     // SAFETY: rect は呼んでいる間だけ生きていればよい。
     let _ = unsafe { AdjustWindowRectExForDpi(&mut rect, STYLE, false, EX_STYLE, dpi) };
-    (rect.right - rect.left, rect.bottom - rect.top)
+    let client = Point {
+        x: -rect.left,
+        y: -rect.top,
+    };
+    (rect.right - rect.left, rect.bottom - rect.top, client)
 }
 
 fn create_window(app: &App) -> windows::core::Result<HWND> {
@@ -198,15 +264,17 @@ fn create_window(app: &App) -> windows::core::Result<HWND> {
         };
         RegisterClassExW(&class);
 
-        let (point, work) = cursor_monitor_work_area();
+        let (cursor, work) = cursor_monitor_work_area();
         let t = text::texts(app.lang);
+        // 窓の DPI は、大半が載っている画面のものになる。題のある窓は幅の下限 (96 DPI で 136 px) まで広げられるので、カーソルの所に
+        // 作ると、画面の右の端の近くでは隣の画面の DPI になる。作業領域の左上に作れば、カーソルのある画面に収まる。
         let hwnd = CreateWindowExW(
             EX_STYLE,
             w!("LinkPickerWindow"),
             &HSTRING::from(t.title),
             STYLE,
-            point.x,
-            point.y,
+            work.left,
+            work.top,
             1,
             1,
             None,
@@ -245,8 +313,14 @@ fn create_window(app: &App) -> windows::core::Result<HWND> {
             apply_dwm_theme(hwnd, ui.theme_mode, &ui.palette);
         }
 
-        let (width, height) = window_size_for_client(client_w_dip, client_h_dip, dpi);
-        place_at_cursor(hwnd, width, height);
+        let (width, height, client) = window_for_client(client_w_dip, client_h_dip, dpi);
+        let ok = app
+            .open_button_at_cursor
+            .then(|| ok_button(app).offset(client));
+        place_at_cursor(hwnd, cursor, work, (width, height), ok);
+        if app.open_button_at_cursor {
+            put_cursor_on_ok(app);
+        }
         Ok(hwnd)
     }
 }
@@ -451,6 +525,9 @@ fn on_mouse_move(app: &App, lparam: LPARAM) {
         let _ = unsafe { TrackMouseEvent(&mut tme) };
     }
     if need_track.1 {
+        // WM_SETCURSOR はこのメッセージの前に、前の hover のまま来る。窓がカーソルの下に出たときは、カーソルを動かすまで
+        // 次が来ないので、ここでも形を合わせる。
+        set_cursor_shape(app);
         invalidate(app);
     }
 }
@@ -475,6 +552,12 @@ fn on_lbutton_down(app: &App, lparam: LPARAM) {
     };
     match hit {
         HitTarget::OkButton | HitTarget::CancelButton => {
+            // 押した時刻はメッセージから取る (窓を出している間に押されて、待っていたものもある)。
+            // SAFETY: 今扱っているメッセージの時刻を読むだけ。
+            let pressed = unsafe { GetMessageTime() } as u32;
+            if app.guard.get().is_some_and(|g| g.ignores(pressed)) {
+                return;
+            }
             app.ui.borrow_mut().pressed = Some(hit);
             // SAFETY: ボタン押下中のマウスキャプチャを取るだけ。
             unsafe {
@@ -560,7 +643,9 @@ fn on_lbutton_dblclk(app: &App, lparam: LPARAM) {
             invalidate(app);
             finish(app, Outcome::Open);
         }
-        _ => {}
+        // ボタンでは、続けて押した 2 打目もふつうの押し下げ (1 打目は守りが捨てているかもしれない)。
+        Some(HitTarget::OkButton | HitTarget::CancelButton) => on_lbutton_down(app, lparam),
+        None => {}
     }
 }
 
@@ -610,9 +695,11 @@ fn on_mouse_wheel(app: &App, wparam: WPARAM, lparam: LPARAM) {
 }
 
 fn on_set_cursor(app: &App, lparam: LPARAM) -> bool {
-    if (lparam.0 & 0xffff) as u32 != HTCLIENT {
-        return false;
-    }
+    (lparam.0 & 0xffff) as u32 == HTCLIENT && set_cursor_shape(app)
+}
+
+/// カーソルの形を、下にある物に合わせる (押せる物なら手)。
+fn set_cursor_shape(app: &App) -> bool {
     let cursor_id = if app.ui.borrow().hovered.is_some() {
         IDC_HAND
     } else {
@@ -951,8 +1038,26 @@ fn open_selected(app: &App, vdm: Option<&Vdm>) -> Result<(), String> {
     Ok(())
 }
 
-/// 選ぶ窓を出して開く。終了コードを返す。`prefs` の並び・隠す行・控えを効かせる。
+/// 最後の入力 (マウスかキー) の時刻。読めなければ今。
+fn last_input() -> u32 {
+    let mut info = LASTINPUTINFO {
+        cbSize: std::mem::size_of::<LASTINPUTINFO>() as u32,
+        ..Default::default()
+    };
+    // SAFETY: 大きさを入れた構造体に書かせ、今の時刻を読むだけ。
+    unsafe {
+        if GetLastInputInfo(&mut info).as_bool() {
+            info.dwTime
+        } else {
+            GetTickCount()
+        }
+    }
+}
+
+/// 選ぶ窓を出して開く。終了コードを返す。`prefs` の並び・隠す行・控え・置き場所を効かせる。
 pub fn run(url: String, lang: Lang, prefs: &Prefs) -> i32 {
+    // リンクを押した時刻は渡されないので、起きたときの最後の入力で代える (押した時刻か、それより後)。
+    let clicked = last_input();
     let _com = Com::init();
     let browsers = inventory::browsers();
     if browsers.is_empty() {
@@ -983,6 +1088,7 @@ pub fn run(url: String, lang: Lang, prefs: &Prefs) -> i32 {
     let app = App {
         lang,
         remember_last: prefs.remember_last,
+        open_button_at_cursor: prefs.open_button_at_cursor,
         history_enabled: prefs.history,
         history_limit: prefs.history_limit,
         url,
@@ -1010,6 +1116,7 @@ pub fn run(url: String, lang: Lang, prefs: &Prefs) -> i32 {
         icon_loader: RefCell::new(None),
         outcome: Cell::new(None),
         busy: Cell::new(false),
+        guard: Cell::new(None),
     };
     let hwnd = match create_window(&app) {
         Ok(hwnd) => hwnd,
@@ -1018,12 +1125,22 @@ pub fn run(url: String, lang: Lang, prefs: &Prefs) -> i32 {
             return 1;
         }
     };
+    if app.open_button_at_cursor {
+        // SAFETY: 時刻とダブルクリックの間隔を読むだけ。
+        let (shown, double_click) = unsafe { (GetTickCount(), GetDoubleClickTime()) };
+        app.guard.set(Some(PressGuard {
+            clicked,
+            shown,
+            double_click,
+        }));
+    }
     // SAFETY: 作った自分の窓を見せて前に出すだけ。
     unsafe {
-        // プロセスで初めての ShowWindow は、起こした側の STARTUPINFO (最小化・隠すなど) に替えられうるので、
-        // 見えていなければもう一度出す。
+        // プロセスで初めての ShowWindow は、起こした側の STARTUPINFO (最小化・最大化・隠すなど) に替えられうるので、
+        // 置いた所にそのままの大きさで見えていなければ、もう一度出す。
         let _ = ShowWindow(hwnd, SW_SHOWNORMAL);
-        if IsIconic(hwnd).as_bool() || !IsWindowVisible(hwnd).as_bool() {
+        if IsIconic(hwnd).as_bool() || IsZoomed(hwnd).as_bool() || !IsWindowVisible(hwnd).as_bool()
+        {
             let _ = ShowWindow(hwnd, SW_RESTORE);
         }
     }
