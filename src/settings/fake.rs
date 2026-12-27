@@ -60,6 +60,8 @@ fn profile(dir: &str, name: &str, email: Option<&str>) -> Profile {
         dir: dir.to_string(),
         name: name.to_string(),
         email: email.map(str::to_string),
+        picture_file: None,
+        avatar_color: None,
     }
 }
 

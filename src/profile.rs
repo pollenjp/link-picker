@@ -11,6 +11,10 @@ pub struct Profile {
     pub name: String,
     /// サインインしたアカウントのメール。
     pub email: Option<String>,
+    /// プロファイル画像ファイル名 (`gaia_picture_file_name`。安全な単一ファイル名のみ)。
+    pub picture_file: Option<String>,
+    /// プロファイルのテーマカラー (`0x00RRGGBB` 形式。`profile_highlight_color` / `default_avatar_fill_color`)。
+    pub avatar_color: Option<u32>,
 }
 
 /// `Local State` の中身から profile の並びを作る。
@@ -40,6 +44,8 @@ pub fn parse_local_state(json: &str) -> Result<Vec<Profile>, String> {
             dir: dir.clone(),
             name: display_name(dir, info),
             email: text(info, "user_name").map(str::to_string),
+            picture_file: picture_file(info),
+            avatar_color: avatar_color(info),
         })
         .collect();
     profiles.sort_by_cached_key(|p| sort_key(&order, &p.dir));
@@ -55,6 +61,45 @@ fn text<'a>(info: &'a Value, key: &str) -> Option<&'a str> {
         .and_then(Value::as_str)
         .map(str::trim)
         .filter(|s| !s.is_empty())
+}
+
+fn is_safe_filename(name: &str) -> bool {
+    !name.is_empty()
+        && name != "."
+        && name != ".."
+        && !name.contains("..")
+        && !name.contains(['/', '\\', ':', '\0'])
+        && !name.chars().any(char::is_control)
+}
+
+fn picture_file(info: &Value) -> Option<String> {
+    if info.get("use_gaia_picture").and_then(Value::as_bool) == Some(false) {
+        return None;
+    }
+    let name = text(info, "gaia_picture_file_name")?;
+    is_safe_filename(name).then(|| name.to_string())
+}
+
+fn parse_argb_rgb(value: &Value) -> Option<u32> {
+    let raw = value.as_i64()?;
+    let argb = if let Ok(signed) = i32::try_from(raw) {
+        signed as u32
+    } else if let Ok(unsigned) = u32::try_from(raw) {
+        unsigned
+    } else {
+        return None;
+    };
+    // アルファ 0 (未設定の 0 / SK_ColorTRANSPARENT) は無視する。
+    ((argb >> 24) != 0).then_some(argb & 0x00FF_FFFF)
+}
+
+fn avatar_color(info: &Value) -> Option<u32> {
+    info.get("profile_highlight_color")
+        .and_then(parse_argb_rgb)
+        .or_else(|| {
+            info.get("default_avatar_fill_color")
+                .and_then(parse_argb_rgb)
+        })
 }
 
 fn display_name(dir: &str, info: &Value) -> String {
@@ -143,6 +188,60 @@ mod tests {
         let ps = parse_local_state(json).unwrap();
         assert_eq!(ps[0].email.as_deref(), Some("a@example.com"));
         assert_eq!(ps[1].email, None);
+    }
+
+    #[test]
+    fn reads_gaia_picture_file_and_respects_flag() {
+        let json = r#"{"profile": {"info_cache": {
+            "Default": {"name": "A", "gaia_picture_file_name": "Google Profile Picture.png", "use_gaia_picture": true},
+            "Profile 1": {"name": "B", "gaia_picture_file_name": "Edge Profile Picture.png"},
+            "Profile 2": {"name": "C", "gaia_picture_file_name": "Google Profile Picture.png", "use_gaia_picture": false},
+            "Profile 3": {"name": "D", "gaia_picture_file_name": "   "}
+        }}}"#;
+        let ps = parse_local_state(json).unwrap();
+        assert_eq!(
+            ps[0].picture_file.as_deref(),
+            Some("Google Profile Picture.png")
+        );
+        assert_eq!(
+            ps[1].picture_file.as_deref(),
+            Some("Edge Profile Picture.png")
+        );
+        assert_eq!(ps[2].picture_file, None);
+        assert_eq!(ps[3].picture_file, None);
+    }
+
+    #[test]
+    fn rejects_unsafe_picture_paths() {
+        let json = r#"{"profile": {"info_cache": {
+            "Default": {"name": "A", "gaia_picture_file_name": "../secret.png"},
+            "Profile 1": {"name": "B", "gaia_picture_file_name": "sub\\pic.png"},
+            "Profile 2": {"name": "C", "gaia_picture_file_name": "sub/pic.png"},
+            "Profile 3": {"name": "D", "gaia_picture_file_name": "C:pic.png"},
+            "Profile 4": {"name": "E", "gaia_picture_file_name": "a..b.png"},
+            "Profile 5": {"name": "F", "gaia_picture_file_name": "."}
+        }}}"#;
+        let ps = parse_local_state(json).unwrap();
+        for p in &ps {
+            assert_eq!(p.picture_file, None, "unsafe path accepted for {}", p.dir);
+        }
+    }
+
+    #[test]
+    fn parses_signed_and_unsigned_avatar_colors() {
+        // -12627531 == 0xFF3F51B5_u32 as i32
+        // -10780234 == 0xFF5B81B6_u32 as i32
+        let json = r#"{"profile": {"info_cache": {
+            "Default": {"name": "A", "profile_highlight_color": -12627531, "default_avatar_fill_color": -10780234},
+            "Profile 1": {"name": "B", "default_avatar_fill_color": -10780234},
+            "Profile 2": {"name": "C", "profile_highlight_color": 0, "default_avatar_fill_color": 4282339765},
+            "Profile 3": {"name": "D", "profile_highlight_color": 0}
+        }}}"#;
+        let ps = parse_local_state(json).unwrap();
+        assert_eq!(ps[0].avatar_color, Some(0x3F_51B5));
+        assert_eq!(ps[1].avatar_color, Some(0x5B_81B6));
+        assert_eq!(ps[2].avatar_color, Some(0x3F_51B5));
+        assert_eq!(ps[3].avatar_color, None);
     }
 
     #[test]
