@@ -22,7 +22,9 @@ var (
 
 // Places (px) for readme-1-pick.
 var (
-	chatBox     = Box{X: 150, Y: 36, W: 470, H: 330}
+	// The link in the chat has room up and to the left for the picker window, so that its Open button comes to the
+	// cursor and the cursor stays where it clicked.
+	chatBox     = Box{X: 396, Y: 116, W: 470, H: 330}
 	browserBox  = Box{X: 196, Y: 22, W: 650, H: 424}
 	cursorStart = [2]float64{720.0, 430.0}
 )
@@ -166,9 +168,29 @@ func chat(t PickSceneText) (string, [2]float64) {
 	return parts.String(), linkMid
 }
 
+// openButton returns the Open button of the picker window b.
+func openButton(b Box) Box {
+	return Box{
+		X: b.right() - pPadX - pButtonW,
+		Y: b.Y + pCaption + pFooterDivY + (pFooterH-pButtonH)/2,
+		W: pButtonW,
+		H: pButtonH,
+	}
+}
+
+// openButtonAim returns the spot of the Open button that comes to the cursor, as Rect::aim in src/placement.rs: half its
+// height from its right end, where the cursor leaves the label readable.
+func openButtonAim(b Box) [2]float64 {
+	ok := openButton(b)
+	return [2]float64{ok.right() - ok.H/2, ok.Y + ok.H/2}
+}
+
+// pickerBox places the picker window for a click on a link, as button_at_cursor in src/placement.rs: its Open button at
+// the cursor, inside the work area.
 func pickerBox(click [2]float64) Box {
-	x := min(max(click[0]-pW/2, 0), W-pW)
-	y := min(max(click[1]-pH/2, 0), WorkBottom-pH)
+	aim := openButtonAim(Box{W: pW, H: pH})
+	x := min(max(click[0]-aim[0], 0), W-pW)
+	y := min(max(click[1]-aim[1], 0), WorkBottom-pH)
 	return Box{X: x, Y: y, W: pW, H: pH}
 }
 
@@ -454,13 +476,13 @@ func picker(lang string, b Box, anim *Anim) string {
 		hx += hintLabelWidth(grp.label) + 11
 	}
 
-	btnY := fy + (pFooterH-pButtonH)/2
-	okX := b.right() - pPadX - pButtonW
-	cancelX := okX - pButtonGap - pButtonW
-	parts.WriteString(svgRect(cancelX+0.5, btnY+0.5, pButtonW-1, pButtonH-1, colorPickerCard, colorPickerBtnSecBorder, pButtonRadius, ""))
-	parts.WriteString(svgText(cancelX+pButtonW/2, btnY+16.5, pt.Cancel, 10.5, colorPickerTextPrimary, "600", "middle", ""))
-	parts.WriteString(svgRect(okX, btnY, pButtonW, pButtonH, colorPickerAccent, "", pButtonRadius, ""))
-	parts.WriteString(svgText(okX+pButtonW/2, btnY+16.5, pt.OK, 10.5, "#ffffff", "600", "middle", ""))
+	ok := openButton(b)
+	cancelX := ok.X - pButtonGap - pButtonW
+	parts.WriteString(svgRect(cancelX+0.5, ok.Y+0.5, pButtonW-1, pButtonH-1, colorPickerCard, colorPickerBtnSecBorder, pButtonRadius, ""))
+	parts.WriteString(svgText(cancelX+pButtonW/2, ok.Y+16.5, pt.Cancel, 10.5, colorPickerTextPrimary, "600", "middle", ""))
+	// The cursor is on Open from the moment the window comes up.
+	parts.WriteString(svgRect(ok.X, ok.Y, ok.W, ok.H, colorPickerAccentHover, "", pButtonRadius, ""))
+	parts.WriteString(svgText(ok.X+ok.W/2, ok.Y+16.5, pt.OK, 10.5, "#ffffff", "600", "middle", ""))
 	return parts.String()
 }
 

@@ -12,6 +12,7 @@ on:
       - "src/model.rs"
       - "src/desktop.rs"
       - "src/picker_fmt.rs"
+      - "src/placement.rs"
       - "src/text/**"
       - "src/win/picker.rs"
       - "src/win/picker_ui.rs"

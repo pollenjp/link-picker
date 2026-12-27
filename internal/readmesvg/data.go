@@ -59,6 +59,7 @@ const (
 	colorPickerTextSub          = "#556070"
 	colorPickerTextMuted        = "#7b8496"
 	colorPickerAccent           = "#2563eb"
+	colorPickerAccentHover      = "#1d4ed8"
 	colorPickerAccentSoftBG     = "#dbeafe"
 	colorPickerKbdBorder        = "#cbd2df"
 	colorPickerBtnSecBorder     = "#d1d5db"
@@ -143,14 +144,24 @@ type WindowText struct {
 	Unregister        string
 	GroupLanguage     string
 	LanguageLabel     string
-	GroupLast         string
+	GroupPicker       string
 	RememberLast      string
 	ForgetLast        string
+	OpenButton        string
 	GroupRows         string
 	RowsNote          string
 	Up                string
 	Down              string
 	ResetOrder        string
+	GroupHistory      string
+	Tray              string
+	History           string
+	HotkeyLabel       string
+	Apply             string
+	Disable           string
+	LimitLabel        string
+	OpenHistory       string
+	ClearHistory      string
 	GroupStart        string
 	StartMenu         string
 	OpenFolder        string
@@ -167,14 +178,24 @@ var WindowTexts = map[string]WindowText{
 		Unregister:        "Unregister",
 		GroupLanguage:     "Language",
 		LanguageLabel:     "Language of the windows and commands",
-		GroupLast:         "Last choice",
+		GroupPicker:       "Picker window",
 		RememberLast:      "Select the browser and profile I opened last",
 		ForgetLast:        "Forget",
+		OpenButton:        "Show it with the mouse pointer on its Open button (click again to open)",
 		GroupRows:         "Browsers and profiles",
 		RowsNote:          "Unchecked rows do not show in the window that picks a browser.",
 		Up:                "Up",
 		Down:              "Down",
 		ResetOrder:        "Reset order",
+		GroupHistory:      "History and system tray",
+		Tray:              "Keep in the system tray (start at sign-in)",
+		History:           "Save a history of opened links",
+		HotkeyLabel:       "Shortcut to open history",
+		Apply:             "Apply",
+		Disable:           "Disable",
+		LimitLabel:        "Max entries",
+		OpenHistory:       "Open history",
+		ClearHistory:      "Clear history",
 		GroupStart:        "Start menu and location",
 		StartMenu:         "Link Picker (this settings window) in the Start menu",
 		OpenFolder:        "Open folder",
@@ -188,14 +209,24 @@ var WindowTexts = map[string]WindowText{
 		Unregister:        "登録を外す",
 		GroupLanguage:     "言語",
 		LanguageLabel:     "窓とコマンドの言葉",
-		GroupLast:         "前の選択",
+		GroupPicker:       "選ぶ窓",
 		RememberLast:      "前に開いたブラウザと profile を選んでおく",
 		ForgetLast:        "控えを消す",
+		OpenButton:        "「開く」ボタンの上にマウスカーソルが来るように出す (もう一度クリックで開けます)",
 		GroupRows:         "ブラウザと profile",
 		RowsNote:          "チェックを外した行は、選ぶ窓に出しません。",
 		Up:                "上へ",
 		Down:              "下へ",
 		ResetOrder:        "元の並びに戻す",
+		GroupHistory:      "履歴とトレイ",
+		Tray:              "システムトレイに常駐する (サインイン時に自動起動)",
+		History:           "開いた URL の履歴を記録する",
+		HotkeyLabel:       "履歴を開くショートカット",
+		Apply:             "適用",
+		Disable:           "無効",
+		LimitLabel:        "保存件数上限",
+		OpenHistory:       "履歴を開く",
+		ClearHistory:      "履歴を消去",
 		GroupStart:        "スタートメニューと置き場所",
 		StartMenu:         "スタートメニューに Link Picker (この設定の窓) を置く",
 		OpenFolder:        "フォルダを開く",
@@ -209,6 +240,7 @@ type SettingsLines struct {
 	RegisteredBody string
 	Default        string
 	Saved          string
+	HistoryCount   string
 	Version        string
 	SameAsWindows  string
 	SetTo          string
@@ -220,6 +252,7 @@ var settingsLines = map[string]SettingsLines{
 		RegisteredBody: "registered with this exe",
 		Default:        "Default browser: Link Picker (http, https)",
 		Saved:          "Saved: {}",
+		HistoryCount:   "Saved: {}",
 		Version:        "Version {} · {}",
 		SameAsWindows:  "Same as Windows ({})",
 		SetTo:          "{}: set to {}",
@@ -229,6 +262,7 @@ var settingsLines = map[string]SettingsLines{
 		RegisteredBody: "この exe で登録してあります",
 		Default:        "既定のブラウザ: Link Picker (http・https)",
 		Saved:          "控え: {}",
+		HistoryCount:   "現在の件数: {} 件",
 		Version:        "版 {} · {}",
 		SameAsWindows:  "Windows の表示言語に合わせる ({})",
 		SetTo:          "{}: {} にしました",
@@ -262,12 +296,13 @@ var pickSceneTexts = map[string]PickSceneText{
 	"en": {
 		Title: "link-picker: open a link in the profile and on the desktop you pick",
 		Desc: "Animation: on Desktop 2, a click on the link https://example.com/ in a chat app brings up link-picker's " +
-			"window at the cursor, on the same desktop, showing the URL at the top. The left list, Browser and profile, " +
-			"holds profile cards with rounded avatars and browser badges (1 Work in Google Chrome, 2 Personal in Google " +
-			"Chrome, 3 Testing in Microsoft Edge); the right list, Desktop, holds desktop cards with Desktop 2 marked " +
-			"Now first and selected. The down arrow key moves to Personal (Google Chrome) and Enter opens the link: a " +
-			"Chrome window of the Personal profile opens in front, on Desktop 2. The strip under the screen shows " +
-			"Desktops 1 to 3, with Desktop 2 current all along, though Desktop 1 has a Chrome window of its own.",
+			"window on the same desktop, with its Open button under the cursor and the URL at the top. The left list, " +
+			"Browser and profile, holds profile cards with rounded avatars and browser badges (1 Work in Google Chrome, " +
+			"2 Personal in Google Chrome, 3 Testing in Microsoft Edge); the right list, Desktop, holds desktop cards " +
+			"with Desktop 2 marked Now first and selected. The down arrow key moves to Personal (Google Chrome), and " +
+			"Enter, or another click on the spot, opens the link: a Chrome window of the Personal profile opens in " +
+			"front, on Desktop 2. The strip under the screen shows Desktops 1 to 3, with Desktop 2 current all along, " +
+			"though Desktop 1 has a Chrome window of its own.",
 		App:      "Chat",
 		Channels: [2]string{"# general", "# random"},
 		Msg1:     Message{Who: "Alex", When: "9:41", Body: "Did you see the update?"},
@@ -278,8 +313,8 @@ var pickSceneTexts = map[string]PickSceneText{
 		Chip:     [2]string{"P", "Personal"},
 		Steps: [4]string{
 			"Click a link in an app on Desktop 2",
-			"link-picker comes up at the cursor, on the same desktop",
-			"Pick a profile (↑↓) and a desktop (Tab), then press Enter",
+			"link-picker comes up on the same desktop, with Open under the cursor",
+			"Pick a profile (↑↓) and a desktop (Tab), then press Enter or click",
 			"Chrome opens with that profile on Desktop 2, where you are",
 		},
 		Tab: "Example Domain",
@@ -287,10 +322,10 @@ var pickSceneTexts = map[string]PickSceneText{
 	"ja": {
 		Title: "link-picker: 選んだ profile と desktop でリンクを開く",
 		Desc: "アニメーション: desktop 2 のチャットの app で https://example.com/ のリンクを押すと、上部に URL を強調表示した " +
-			"link-picker の選ぶ窓がカーソルの所に、同じ desktop で出る。左の列「開くブラウザ」には丸型アバターとブラウザバッジ付きの " +
+			"link-picker の選ぶ窓が同じ desktop に出て、「開く」ボタンがカーソルの下に来る。左の列「開くブラウザ」には丸型アバターとブラウザバッジ付きの " +
 			"profile カード (1 仕事・Google Chrome、2 個人・Google Chrome、3 試験・Microsoft Edge)、右の列「開く desktop」には " +
 			"desktop のカードが並び、「いま」の印が付いたデスクトップ 2 が先頭で選ばれている。↓ キーで 2 の個人 (Google Chrome) に移り、" +
-			"Enter で開くと、個人の profile の Chrome の窓が desktop 2 の手前に開く。画面の下の帯には desktop 1〜3 が並び、" +
+			"Enter か、その場のクリックで開くと、個人の profile の Chrome の窓が desktop 2 の手前に開く。画面の下の帯には desktop 1〜3 が並び、" +
 			"desktop 1 にも Chrome の窓があるが、今の desktop は初めから終わりまで 2 のまま。",
 		App:      "チャット",
 		Channels: [2]string{"# 全体", "# 雑談"},
@@ -302,8 +337,8 @@ var pickSceneTexts = map[string]PickSceneText{
 		Chip:     [2]string{"個", "個人"},
 		Steps: [4]string{
 			"desktop 2 の app でリンクを押す",
-			"選ぶ窓が、カーソルの所に同じ desktop で出る",
-			"↑↓ で profile、Tab で desktop を選び、Enter で開く",
+			"同じ desktop に選ぶ窓が出て、「開く」がカーソルの下に来る",
+			"↑↓ で profile、Tab で desktop を選び、Enter かクリックで開く",
 			"選んだ profile の Chrome が、今の desktop 2 に開く",
 		},
 		Tab: "Example Domain",
@@ -323,11 +358,12 @@ var settingsSceneTexts = map[string]SettingsSceneText{
 	"en": {
 		Title: "link-picker's settings window",
 		Desc: "Animation: link-picker's settings window, in English, with its sections Registration (registered with " +
-			"this exe; Link Picker is the default browser), Language, Last choice, Browsers and profiles (Google " +
-			"Chrome · Work, Google Chrome · Personal and Microsoft Edge · Testing, each with a check box) and Start " +
-			"menu and location. A click unchecks Microsoft Edge · Testing: the window that picks a browser no longer " +
-			"shows that row. Then the language box is set to 日本語, and every text of the window switches to " +
-			"Japanese at once.",
+			"this exe; Link Picker is the default browser), Language, Picker window (select the browser and profile " +
+			"opened last; show the window with the mouse pointer on its Open button), Browsers and profiles (Google " +
+			"Chrome · Work, Google Chrome · Personal and Microsoft Edge · Testing, each with a check box), History and " +
+			"system tray, and Start menu and location. A click unchecks Microsoft Edge · Testing: the window that picks " +
+			"a browser no longer shows that row. Then the language box is set to 日本語, and every text of the window " +
+			"switches to Japanese at once.",
 		Profiles: [3]string{"Work", "Personal", "Testing"},
 		Saved:    "Google Chrome · Personal",
 		Steps: [2]string{
@@ -338,8 +374,9 @@ var settingsSceneTexts = map[string]SettingsSceneText{
 	"ja": {
 		Title: "link-picker の設定の窓",
 		Desc: "アニメーション: link-picker の設定の窓 (日本語)。節は 登録 (この exe で登録してあり、既定のブラウザは " +
-			"Link Picker)・言語・前の選択・ブラウザと profile (Google Chrome · 仕事、Google Chrome · 個人、Microsoft " +
-			"Edge · 試験。それぞれにチェックボックス)・スタートメニューと置き場所。Microsoft Edge · 試験 のチェックを" +
+			"Link Picker)・言語・選ぶ窓 (前に開いたブラウザと profile を選んでおく・「開く」ボタンの上にマウスカーソルが" +
+			"来るように出す)・ブラウザと profile (Google Chrome · 仕事、Google Chrome · 個人、Microsoft Edge · 試験。" +
+			"それぞれにチェックボックス)・履歴とトレイ・スタートメニューと置き場所。Microsoft Edge · 試験 のチェックを" +
 			"外すと、選ぶ窓にその行が出なくなる。続けて言語で English を選ぶと、窓の字がすぐ英語に替わる。",
 		Profiles: [3]string{"仕事", "個人", "試験"},
 		Saved:    "Google Chrome · 個人",
@@ -400,14 +437,24 @@ func Sources() []SourceCheck {
 			fmt.Sprintf(`unregister: "%s"`, wt.Unregister),
 			fmt.Sprintf(`group_language: "%s"`, wt.GroupLanguage),
 			fmt.Sprintf(`language_label: "%s"`, wt.LanguageLabel),
-			fmt.Sprintf(`group_last: "%s"`, wt.GroupLast),
+			fmt.Sprintf(`group_picker: "%s"`, wt.GroupPicker),
 			fmt.Sprintf(`remember_last: "%s"`, wt.RememberLast),
 			fmt.Sprintf(`forget_last: "%s"`, wt.ForgetLast),
+			fmt.Sprintf(`open_button_at_cursor: "%s"`, wt.OpenButton),
 			fmt.Sprintf(`group_rows: "%s"`, wt.GroupRows),
 			fmt.Sprintf(`rows_note: "%s"`, wt.RowsNote),
 			fmt.Sprintf(`up: "%s"`, wt.Up),
 			fmt.Sprintf(`down: "%s"`, wt.Down),
 			fmt.Sprintf(`reset_order: "%s"`, wt.ResetOrder),
+			fmt.Sprintf(`group_history: "%s"`, wt.GroupHistory),
+			fmt.Sprintf(`tray: "%s"`, wt.Tray),
+			fmt.Sprintf(`history: "%s"`, wt.History),
+			fmt.Sprintf(`hotkey_label: "%s"`, wt.HotkeyLabel),
+			fmt.Sprintf(`apply: "%s"`, wt.Apply),
+			fmt.Sprintf(`disable: "%s"`, wt.Disable),
+			fmt.Sprintf(`limit_label: "%s"`, wt.LimitLabel),
+			fmt.Sprintf(`open_history: "%s"`, wt.OpenHistory),
+			fmt.Sprintf(`clear_history: "%s"`, wt.ClearHistory),
 			fmt.Sprintf(`group_start: "%s"`, wt.GroupStart),
 			fmt.Sprintf(`start_menu: "%s"`, wt.StartMenu),
 			fmt.Sprintf(`open_folder: "%s"`, wt.OpenFolder),
@@ -416,6 +463,7 @@ func Sources() []SourceCheck {
 			fmt.Sprintf(`"%s"`, line.RegisteredBody),
 			fmt.Sprintf(`"%s"`, line.Default),
 			fmt.Sprintf(`format!("%s")`, rustFmt(line.Saved, "l")),
+			fmt.Sprintf(`format!("%s")`, rustFmt(line.HistoryCount, "count")),
 			fmt.Sprintf(`format!("%s")`, rustFmt(line.Version, "version", "exe")),
 			fmt.Sprintf(`format!("%s")`, rustFmt(line.SameAsWindows, "ui_name")),
 			fmt.Sprintf(`format!("%s", c.to)`, rustFmt(line.SetTo, "what")),
@@ -464,8 +512,17 @@ func Sources() []SourceCheck {
 			Needles: []string{"_ => desktop_n(lang, self.number)"},
 		},
 		{
-			Rel:     "src/win/settings/window.rs",
-			Needles: []string{`const CLASS_NAME: PCWSTR = w!("LinkPickerSettings");`},
+			Rel: "src/win/settings/window.rs",
+			Needles: []string{
+				`const CLASS_NAME: PCWSTR = w!("LinkPickerSettings");`,
+				fmt.Sprintf(`hotkey.value.as_deref().unwrap_or("%s")`, sampleHotkey),
+				fmt.Sprintf(`limit.value.as_deref().unwrap_or("%s")`, sampleLimit),
+			},
+		},
+		{
+			// openButtonAim places the picker window by this rule.
+			Rel:     "src/placement.rs",
+			Needles: []string{"x: self.right - half,\n            y: self.top + half,"},
 		},
 	}
 }
