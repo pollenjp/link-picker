@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.1.4 — 2026-12-27
+
+Updates the animated picker README SVGs and English/Japanese documentation to reflect the modernized picker popup UI.
+
+- **Animated README SVGs.** Regenerated `docs/images/readme-1-pick.en.svg` and `docs/images/readme-1-pick.ja.svg`
+  (and updated the `go tool make-readme-svgs` generator and source-drift checks) to depict the Windows 11 rounded
+  frame, highlighted URL header pill, two-line profile cards with avatars and browser badges, `Now` / `いま` desktop
+  badge, and keycap shortcut hints.
+- **English and Japanese documentation.** Updated `README.md` and `README.ja.md` (including SVG alt text, usage
+  descriptions, implementation notes, and a link to the modern picker UI design doc) to describe the theme-following
+  picker UI and asynchronous profile icon decoding.
+
 ## 0.1.3 — 2026-12-27
 
 Modernizes the link picker popup UI with Direct2D rendering, automatic OS theme following, and asynchronous
