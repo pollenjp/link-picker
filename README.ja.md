@@ -5,9 +5,9 @@ English: [README.md](README.md)
 > **非公式の道具です。** link-picker は個人の project で、Google・Microsoft や、ほかの対応するブラウザの作り手が作ったもの・認めたもの・支えるものではありません。Google Chrome は Google LLC の商標です。Microsoft Edge と Windows は Microsoft
 > グループの企業の商標です。ほかの名前は、それぞれの持ち主の商標であることがあります。
 
-link-picker は、リンクを押すたびに、開くブラウザの profile と仮想デスクトップ (以下 desktop) を選ばせる Windows の小さなアプリです。既定のブラウザにしておくと、選ぶ窓がカーソルの所に今の desktop で出て、既定ではその desktop でリンクを開きます。
+link-picker は、リンクを押すたびに、開くブラウザの profile と仮想デスクトップ (以下 desktop) を選ばせる Windows の小さなアプリです。既定のブラウザにしておくと、選ぶ窓が今の desktop に、「開く」ボタンがカーソルの下に来るように出て、既定ではその desktop でリンクを開きます。
 
-![アニメーション: desktop 2 のチャットの app で https://example.com/ のリンクを押すと、上部に URL を強調表示した link-picker の選ぶ窓がカーソルの所に、同じ desktop で出る。左の列「開くブラウザ」には丸型アバターとブラウザバッジ付きの profile カード (1 仕事・Google Chrome、2 個人・Google Chrome、3 試験・Microsoft Edge)、右の列「開く desktop」には desktop のカードが並び、「いま」の印が付いたデスクトップ 2 が先頭で選ばれている。↓ キーで 2 の個人 (Google Chrome) に移り、Enter で開くと、個人の profile の Chrome の窓が desktop 2 の手前に開く。画面の下の帯には desktop 1〜3 が並び、desktop 1 にも Chrome の窓があるが、今の desktop は初めから終わりまで 2 のまま。](docs/images/readme-1-pick.ja.svg)
+![アニメーション: desktop 2 のチャットの app で https://example.com/ のリンクを押すと、上部に URL を強調表示した link-picker の選ぶ窓が同じ desktop に出て、「開く」ボタンがカーソルの下に来る。左の列「開くブラウザ」には丸型アバターとブラウザバッジ付きの profile カード (1 仕事・Google Chrome、2 個人・Google Chrome、3 試験・Microsoft Edge)、右の列「開く desktop」には desktop のカードが並び、「いま」の印が付いたデスクトップ 2 が先頭で選ばれている。↓ キーで 2 の個人 (Google Chrome) に移り、Enter か、その場のクリックで開くと、個人の profile の Chrome の窓が desktop 2 の手前に開く。画面の下の帯には desktop 1〜3 が並び、desktop 1 にも Chrome の窓があるが、今の desktop は初めから終わりまで 2 のまま。](docs/images/readme-1-pick.ja.svg)
 
 - **profile を全部並べる。** 知っている Chromium 系のブラウザの profile を、ブラウザごとの `Local State` のファイルから読んで並べます: Google Chrome と Microsoft Edge (それぞれ Beta・Dev・Canary も)・Brave (Beta・Nightly も)・Vivaldi・Chromium。ほかのブラウザは 1 行ずつ並べます。
 - **Windows 11 に馴染む選ぶ窓。** Windows のダーク / ライトテーマに自動で追従し、URL のドメインを強調表示します。各行にはプロファイル画像 (無ければテーマカラーの頭文字アバター) とブラウザのミニバッジを表示します。
@@ -15,6 +15,7 @@ link-picker は、リンクを押すたびに、開くブラウザの profile �
   (ほかのブラウザには URL だけを渡し、どの窓で開くかはブラウザが決めます)。
 - **ほかの desktop も選べる。** ほかの desktop を選ぶと、そこへ移ってから開きます。
 - **キーで選ぶ。** ↑↓・Tab・数字・Enter・Esc で選びます。前に使った profile が選んであるので、Enter だけで開けます。
+- **もう一度クリックするだけでも。** 「開く」ボタンがカーソルの下に来るので、マウスだけの人は、その場でもう一度クリックすれば開けます。
 - **履歴とシステムトレイ常駐。** 開いたリンクをローカルの `%APPDATA%\link-picker\history.json` に外部通信なしで記録します。`link-picker --history` やシステムトレイ常駐 (`tray=on`)・グローバルショートカット (`Ctrl+Alt+H`) から履歴ウィンドウをすぐ呼び出し、別の profile / desktop で開き直す (`Enter`) か、元の profile のまま即開く (`Shift+Enter`) ことができます。
 - **設定。** 設定の窓と、コマンドから同じ設定ができます: 登録・言語 (英語か日本語)・選ぶ窓に出す行とその並び・履歴とトレイの設定 など。
 - **インストーラー。** 管理者の権限の要らないユーザーごとの MSI と、zip があります (SHA-256 を添えています)。
@@ -111,7 +112,7 @@ exe を自分で作るなら、[作り方](#作り方) へ。
 
 ### profile と desktop を選ぶ
 
-アプリでリンクを押すと、link-picker の窓がカーソルの所に、手前に、今の desktop で出ます。Windows のダーク / ライトテーマに自動で追従し、上部に URL のドメインを強調表示します。
+アプリでリンクを押すと、link-picker の窓が今の desktop の手前に、「開く」ボタンがカーソルの下に来るように出ます。Windows のダーク / ライトテーマに自動で追従し、上部に URL のドメインを強調表示します。
 
 - 左の列「開くブラウザ」には、profile ごとのカードが、[設定](#設定)で選んだ行と並びで並びます。プロファイル画像 (無ければテーマカラーの頭文字) とブラウザのミニバッジ、1 段目に profile 名、2 段目に `<メール> · <ブラウザ名>` (メールが無ければ `<ブラウザ名>`) を表示します
 - 右の列「開く desktop」は今の desktop (`いま` の印付き) が先頭で、その後にほかの desktop がタスク ビューの順に並びます
@@ -125,6 +126,8 @@ exe を自分で作るなら、[作り方](#作り方) へ。
 | Esc | 何も開かずに窓を閉じる |
 
 - 前に開いたリンクのブラウザと profile、それと「この desktop」が選んであります。link-picker はリンクを開くたびに、そのブラウザと profile (desktop は控えない) を `%APPDATA%\link-picker\state.json` に控えます (設定の `remember-last` を off にすると控えません)。
+- カーソルは「開く」の上にあるので、選んであるものでよければ、リンクを押した所でもう一度クリックします。窓はカーソルから左上へ広がって出るので、画面の左や上のほうで場所が足りないときは、代わりにカーソルをボタンの上へ動かします。設定の `open-button-at-cursor` を off にすると、窓はカーソルを中心に出て、カーソルは動かしません。
+- リンクをダブルクリックしても、選ぶ前には開きません。窓が出てすぐの間 (Windows のダブルクリックの速さが既定なら 0.5 秒足らず)、ボタンはマウスの押し下げを受け付けません。キーはすぐ効きます。
 - 窓の中では IME を切るので、数字はいつも行を選びます。
 - アプリが自分で決めたブラウザで開くリンク (Windows の一部やアプリの一部は Microsoft Edge で開く) は、既定のブラウザを通らないので、link-picker には来ません。
 
@@ -182,7 +185,7 @@ link-picker でリンクを開くたびに、URL・日時・ブラウザと prof
 
 ## 設定
 
-![アニメーション: link-picker の設定の窓 (日本語)。節は 登録 (この exe で登録してあり、既定のブラウザは Link Picker)・言語・前の選択・ブラウザと profile (Google Chrome · 仕事、Google Chrome · 個人、Microsoft Edge · 試験。それぞれにチェックボックス)・スタートメニューと置き場所。Microsoft Edge · 試験 のチェックを外すと、選ぶ窓にその行が出なくなる。続けて言語で English を選ぶと、窓の字がすぐ英語に替わる。](docs/images/readme-2-settings.ja.svg)
+![アニメーション: link-picker の設定の窓 (日本語)。節は 登録 (この exe で登録してあり、既定のブラウザは Link Picker)・言語・選ぶ窓 (前に開いたブラウザと profile を選んでおく・「開く」ボタンの上にマウスカーソルが来るように出す)・ブラウザと profile (Google Chrome · 仕事、Google Chrome · 個人、Microsoft Edge · 試験。それぞれにチェックボックス)・履歴とトレイ・スタートメニューと置き場所。Microsoft Edge · 試験 のチェックを外すと、選ぶ窓にその行が出なくなる。続けて言語で English を選ぶと、窓の字がすぐ英語に替わる。](docs/images/readme-2-settings.ja.svg)
 
 設定の窓は、スタートメニュー (Link Picker)・`link-picker.exe` のダブルクリック・`link-picker --settings` で開きます。
 ログオンごとに 1 つで、もう一度開くと前の窓が手前に出ます。変えたことはすぐ効きます。窓は手前に出るたびに読み直すので、コマンドで変えたことも映ります。
@@ -191,7 +194,7 @@ link-picker でリンクを開くたびに、URL・日時・ブラウザと prof
   **既定のアプリの設定を開く** で設定の画面の Link Picker のページを開き、そこで既定にします。
   **登録し直す**・**登録を外す** は、`install`・`uninstall` と同じく登録を書く・消します (exe は写さず、消しません)。
 - **言語。** English・日本語・Windows の表示言語に合わせる (既定)。窓とコマンドの言葉がすぐ替わります。
-- **前の選択。** 前に開いたブラウザと profile を選んでおくか。**控えを消す** で控えを消します。
+- **選ぶ窓。** 前に開いたブラウザと profile を選んでおくか (**控えを消す** で控えを消します)。「開く」ボタンの上にマウスカーソルが来るように窓を出すか。
 - **ブラウザと profile。** チェックを外した行は、選ぶ窓に出しません。**上へ**・**下へ** で並びを変えます。全部の行を外すと、選ぶ窓は全部を出します。
 - **履歴とトレイ。** システムトレイ常駐 (サインイン時自動起動)・履歴の記録・履歴を開くグローバルショートカットの編集と無効化・保存件数上限と現在件数・履歴を開く / 消去。
 - **スタートメニューと置き場所。** この窓を開くスタートメニューのショートカット・版・exe のフォルダ。
@@ -217,6 +220,7 @@ link-picker でリンクを開くたびに、URL・日時・ブラウザと prof
 | `default-browser` | `on`・`off` (読むだけ) | — | Windows の `http` と `https` の既定 |
 | `lang` | `en`・`ja`・`default` | `default` | `%APPDATA%\link-picker\settings.json` |
 | `remember-last` | `on`・`off` | `on` | `settings.json` |
+| `open-button-at-cursor` | `on`・`off` | `on` | `settings.json` |
 | `history` | `on`・`off`・`default` | `on` | `settings.json` |
 | `history-limit` | `1`〜`10000`・`default` | `500` | `settings.json` |
 | `history-hotkey` | `<キー>` (例: `Ctrl+Alt+H`)・`off`・`default` | `Ctrl+Alt+H` | `settings.json` |
@@ -231,6 +235,7 @@ link-picker でリンクを開くたびに、URL・日時・ブラウザと prof
 - `set` は、`settings.json` の設定を 1 度に書いてから、登録、ショートカットの順にします。打ち直しても何も変えません。できなかったものがあれば終了コード 1 で、その行にわけを出します。
 - `default-browser` は読むだけです。既定のブラウザを選べるのはユーザーだけで、既定のアプリの設定で選びます。
 - `remember-last` を off にすると、控えも書きません。
+- `open-button-at-cursor` が on なら、選ぶ窓は「開く」ボタンがカーソルの下に来るように出ます。off なら、カーソルを中心に出ます。
 - `settings.json` は知らないフィールドを残し、受け付けない値は既定として扱います。
 - コマンドの言葉も `lang` に従います。名前・値・JSON はどちらの言語でも同じです。
 
@@ -254,6 +259,7 @@ interface (`IVirtualDesktopManagerInternal` など) は使いません。
 - **ブラウザと profile。** ブラウザは `StartMenuInternet` (HKLM・その 32 bit の view・HKCU) から読みます。知っている
   Chromium 系のブラウザの profile は、`User Data` のフォルダの `Local State` のファイルの `profile.info_cache` から、プロファイル画像ファイル名やテーマカラーとあわせて読みます。
 - **選ぶ窓。** Win32・Windows 11 の DWM 属性・Direct2D・DirectWrite・WIC で描画し、Windows の `AppsUseLightTheme` に自動で追従します。プロファイル画像とブラウザ本体の exe アイコンはバックグラウンドスレッドで非同期にデコードするため、初回はフォールバックのアバターで即座に表示し、読み込みが終わり次第差し替えます。
+- **カーソルの下に出す。** link-picker は、「開く」ボタンがカーソルの所に来るように窓を置き、その画面の作業領域に収めます。窓はボタンから左上へ広がるので、画面の左や上のほうではそのように収まらず、そのときはカーソルをボタンの上へ動かします (`SetCursorPos`)。ダブルクリックの 2 打目は、1 打目から Windows のダブルクリックの間隔 (`GetDoubleClickTime`。既定は 0.5 秒) のうちに来るので、リンクを押してからその間と、窓が出てから少なくともその半分の間、ボタンはマウスの押し下げを受け付けません (リンクを押した時刻は、link-picker が起きる前の最後の入力の時刻で代えます)。
 - **desktop。** 並びと名前は、Explorer が `HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\VirtualDesktops` に置くレジストリの値から読みます。ここは文書のある interface ではなく、変わることがあります。今の desktop は、レジストリの値
   `CurrentVirtualDesktop` を、link-picker 自身の窓の desktop (`IVirtualDesktopManager::GetWindowDesktopId`) で確かめたものです。
 - **この desktop。** 知っている Chromium 系のブラウザでは、link-picker は選んだブラウザの exe のトップレベルの窓を並べ、窓ごとの profile を AppUserModelID
@@ -269,7 +275,8 @@ interface (`IVirtualDesktopManagerInternal` など) は使いません。
 [docs/superpowers/specs/2026-12-14-settings-design.md](docs/superpowers/specs/2026-12-14-settings-design.md)、インストーラーと release については
 [docs/superpowers/specs/2026-12-15-installer-design.md](docs/superpowers/specs/2026-12-15-installer-design.md)、履歴とトレイ常駐については
 [docs/superpowers/specs/2026-12-22-history-tray-design.md](docs/superpowers/specs/2026-12-22-history-tray-design.md)、選ぶ窓の現代風 UI とプロファイルアイコンについては
-[docs/superpowers/specs/2026-12-26-modern-picker-ui-design.md](docs/superpowers/specs/2026-12-26-modern-picker-ui-design.md) にあります。
+[docs/superpowers/specs/2026-12-26-modern-picker-ui-design.md](docs/superpowers/specs/2026-12-26-modern-picker-ui-design.md)、「開く」をカーソルの下に出すことについては
+[docs/superpowers/specs/2026-12-28-open-button-at-cursor-design.md](docs/superpowers/specs/2026-12-28-open-button-at-cursor-design.md) にあります。
 
 ## 作り方
 
@@ -308,8 +315,8 @@ nix develop "path:$PWD/nix" --command cargo test
 nix develop "path:$PWD/nix" --command cargo clippy --all-targets --target x86_64-pc-windows-gnu -- -D warnings
 ```
 
-`cargo test` は、芯の試験 (URL・引数・`Local State`・desktop の ID・AppUserModelID・ブラウザへ渡す引数・登録の値・選ぶ窓の行・偽の OS で流す設定とそのコマンド)
-をどの OS でも流します。Windows ではほかに `tests/settings.rs` を流します。build した exe を、`APPDATA` と `LOCALAPPDATA` を一時フォルダに、`LINK_PICKER_TEST_REGISTRY` を `HKCU` の下の一時のキーに向けて起こすので、本物の登録・設定・スタートメニューには触れません。設定の窓の試験は `CI` があるときだけ流します。
+`cargo test` は、芯の試験 (URL・引数・`Local State`・desktop の ID・AppUserModelID・ブラウザへ渡す引数・登録の値・選ぶ窓の行と置き場所・偽の OS で流す設定とそのコマンド)
+をどの OS でも流します。Windows ではほかに `tests/settings.rs` を流します。build した exe を、`APPDATA` と `LOCALAPPDATA` を一時フォルダに、`LINK_PICKER_TEST_REGISTRY` を `HKCU` の下の一時のキーに向けて起こすので、本物の登録・設定・スタートメニューには触れません。設定の窓の試験は `CI` があるときだけ流します。`tests/picker.rs` は、選ぶ窓を出してマウスを動かし、押すので (ブラウザは偽物)、これも `CI` があるときだけ流します。
 
 `tests/installer.rs` は、MSI の元をどの OS でも確かめます: `install` と同じ値で登録し、同じスタートメニューのショートカットを置き、
 今のユーザーだけに入り、UpgradeCode を変えず、自前のコードを動かさないこと など。`tests/windows/msi-install.test.ps1` は MSI を
@@ -346,7 +353,7 @@ tag・`Cargo.toml` の版・`CHANGELOG.md` の節がそろわなければ、work
 
 GitHub Actions を、GitHub の runner だけで流します:
 
-- `ci`: `windows-2025` で `cargo fmt --check`・clippy・試験 (build した exe と設定の窓の試験も)・MSVC の release build をし、
+- `ci`: `windows-2025` で `cargo fmt --check`・clippy・試験 (build した exe とその窓の試験も)・MSVC の release build をし、
   zip と MSI を作って、MSI を runner のユーザーに入れる・変える・上げる・外すを試し、`.sha256` とともに artifact の
   `link-picker-windows-x64` に上げる。`ubuntu-latest` で `nix/flake.lock` の猶予と、devShell の試験と GNU の cross build を見る。
   文書だけの変更では流さない。

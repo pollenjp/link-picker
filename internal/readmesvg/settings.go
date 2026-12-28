@@ -7,15 +7,19 @@ import (
 )
 
 const (
-	settingsScreenH = 510.0
+	settingsScreenH = 636.0
 	settingsH       = settingsScreenH + StripH
 	settingsK       = 0.78 // the settings window at about 0.8 of its size at 96 DPI (its layout is in DIPs)
-	sFont           = 11.0
+	sFont           = 10.0
+	sBaseline       = 3.6 // from the middle of a line of text down to its baseline
 	sCaption        = 30.0
 	sClientW        = 640.0 // DIPs, as in layout()
 	sY              = 14.0
 	rowID           = "edge/Default" // the row of Microsoft Edge · Testing
 	sampleVersion   = "0.1.0"
+	sampleHotkey    = "Ctrl+Alt+H" // the defaults of history-hotkey and history-limit
+	sampleLimit     = "500"
+	sampleHistory   = "24"
 	exeShown        = `C:\Users\you\AppData\…\link-picker.exe`
 
 	sDuration = Duration
@@ -46,12 +50,27 @@ func textWidth(s string) float64 {
 	w := 0.0
 	for _, r := range s {
 		if r > 0x2E80 {
-			w += 11.5
+			w += 1.045 * sFont
 		} else {
-			w += 6.1
+			w += 0.555 * sFont
 		}
 	}
 	return w
+}
+
+// sText draws a line of text whose middle is at y.
+func sText(x, y float64, s string) string {
+	return svgText(x, y+sBaseline, s, sFont, colorInk, "", "", "")
+}
+
+// The widths, at 12 px in the fonts of Windows, of the two texts that share the first row of the picker window's group
+// (remember-last and the saved choice). The picture keeps them, so that the row fits in the wider fonts of other systems.
+var sPickerRowWidths = map[string][2]float64{"en": {226, 175}, "ja": {194, 142}}
+
+// sFitted draws a line of text as wide as width12 (at 12 px) in any font.
+func sFitted(x, y float64, s string, width12 float64) string {
+	return svgText(x, y+sBaseline, s, sFont, colorInk, "", "",
+		fmt.Sprintf(`textLength="%s" lengthAdjust="spacingAndGlyphs"`, fmtNum(width12*sFont/12)))
 }
 
 func sButton(x, y, w, h float64, label string, disabled bool) string {
@@ -62,7 +81,7 @@ func sButton(x, y, w, h float64, label string, disabled bool) string {
 		fill = "#a3a3a3"
 	}
 	return svgRect(x+0.5, y+0.5, w-1, h-1, "#fdfdfd", stroke, 3, "") +
-		svgText(x+w/2, y+h/2+4, label, sFont, fill, "", "middle", "")
+		svgText(x+w/2, y+h/2+sBaseline, label, sFont, fill, "", "middle", "")
 }
 
 func buttonWidth(label string) float64 {
@@ -88,17 +107,32 @@ func sGroup(x, y, w, h float64, caption string) string {
 
 func sCombo(x, y, w, h float64, label string) string {
 	return svgRect(x+0.5, y+0.5, w-1, h-1, "#ffffff", "#8a8a8a", 3, "") +
-		svgText(x+7, y+h/2+4, label, sFont, colorInk, "", "", "") +
+		sText(x+7, y+h/2, label) +
 		fmt.Sprintf(`<path d="M%s %sl4 4 4-4" stroke="%s" stroke-width="1.2" fill="none"/>`,
 			fmtNum(x+w-17), fmtNum(y+h/2-2), colorInk)
 }
 
+func sEdit(x, y, w float64, value string) string {
+	h := dip(24)
+	return svgRect(x+0.5, y+0.5, w-1, h-1, "#ffffff", "#8a8a8a", 0, "") + sText(x+5, y+h/2, value)
+}
+
+// The groups of the window, from top to bottom.
+const (
+	sRegistration = iota
+	sLanguage
+	sPicker
+	sRows
+	sHistory
+	sStart
+	sGroups
+)
+
 type settingsLayout struct {
 	x, y, w, h  float64
-	cy          float64
 	ix, iw      float64
 	gx, gw      float64
-	groups      map[string][2]float64
+	groups      [sGroups][2]float64
 	bh          float64
 	regLineY    float64
 	defaultY    float64
@@ -108,67 +142,87 @@ type settingsLayout struct {
 	comboX      float64
 	comboW      float64
 	rememberY   float64
-	savedY      float64
+	openButtonY float64
 	noteY       float64
 	listY       float64
 	colW        float64
 	listW       float64
 	listH       float64
 	itemH       float64
+	trayY       float64
+	historyY    float64
+	hotkeyY     float64
+	limitY      float64
+	historyBtnY float64
 	startY      float64
 	versionY    float64
 	bottomY     float64
 }
 
+// newSettingsLayout lays the window out as layout() in src/win/settings/window.rs does at 96 DPI, with lines of 16 DIPs.
 func newSettingsLayout(lang string) settingsLayout {
 	wt := WindowTexts[lang]
-	x := sX
-	y := sY
-	w := dip(sClientW)
-	cx, cy := x, y+sCaption
-	ix := cx + dip(22)
-	iw := dip(596)
-	langLabelW := textWidth(wt.LanguageLabel)
-	comboX := ix + langLabelW + dip(10)
-	comboW := min(dip(340), ix+iw-comboX)
-	colW := max(buttonWidth(wt.Up), buttonWidth(wt.Down), buttonWidth(wt.ResetOrder))
-	return settingsLayout{
-		x:  x,
-		y:  y,
-		w:  w,
-		h:  sCaption + dip(574),
-		cy: cy,
-		ix: ix,
-		iw: iw,
-		gx: cx + dip(12),
+	cy := sY + sCaption
+	l := settingsLayout{
+		x:  sX,
+		y:  sY,
+		w:  dip(sClientW),
+		gx: sX + dip(12),
 		gw: dip(616),
-		groups: map[string][2]float64{
-			"registration": {12, 114},
-			"language":     {122, 180},
-			"last":         {188, 272},
-			"rows":         {280, 436},
-			"start":        {444, 528},
-		},
-		bh:          dip(26),
-		regLineY:    cy + dip(34),
-		defaultY:    cy + dip(54),
-		regButtonsY: cy + dip(78),
-		langY:       cy + dip(144),
-		langLabelW:  langLabelW,
-		comboX:      comboX,
-		comboW:      comboW,
-		rememberY:   cy + dip(210),
-		savedY:      cy + dip(236),
-		noteY:       cy + dip(302),
-		listY:       cy + dip(324),
-		colW:        colW,
-		listW:       iw - colW - dip(8),
-		listH:       dip(102),
-		itemH:       dip(24),
-		startY:      cy + dip(466),
-		versionY:    cy + dip(492),
-		bottomY:     cy + dip(536),
+		ix: sX + dip(22),
+		iw: dip(596),
+		bh: dip(26),
 	}
+	l.langLabelW = textWidth(wt.LanguageLabel)
+	l.comboX = l.ix + l.langLabelW + dip(10)
+	l.comboW = min(dip(340), l.ix+l.iw-l.comboX)
+	l.colW = max(buttonWidth(wt.Up), buttonWidth(wt.Down), buttonWidth(wt.ResetOrder))
+	l.listW = l.iw - l.colW - dip(8)
+	l.listH = dip(90)
+	l.itemH = dip(24)
+
+	down := 12.0 // DIPs from the top of the client area
+	// row returns the top of a row, h DIPs above the next one.
+	row := func(h float64) float64 {
+		at := cy + dip(down)
+		down += h
+		return at
+	}
+	group := func(i int, rows func()) {
+		top := row(22)
+		rows()
+		down += 10
+		l.groups[i] = [2]float64{top, cy + dip(down)}
+		down += 8
+	}
+	group(sRegistration, func() {
+		l.regLineY = row(20)
+		l.defaultY = row(24)
+		l.regButtonsY = row(26)
+	})
+	group(sLanguage, func() { l.langY = row(26) })
+	group(sPicker, func() {
+		l.rememberY = row(30)
+		l.openButtonY = row(22)
+	})
+	group(sRows, func() {
+		l.noteY = row(22)
+		l.listY = row(90)
+	})
+	group(sHistory, func() {
+		l.trayY = row(24)
+		l.historyY = row(24)
+		l.hotkeyY = row(30)
+		l.limitY = row(34)
+		l.historyBtnY = row(26)
+	})
+	group(sStart, func() {
+		l.startY = row(26)
+		l.versionY = row(26)
+	})
+	l.bottomY = row(26 + 12)
+	l.h = sCaption + dip(down)
+	return l
 }
 
 func (l settingsLayout) rowCheckbox(i int) [2]float64 {
@@ -190,47 +244,57 @@ func settingsWindow(lang string, lay settingsLayout, checks [3]string, status, c
 	parts.WriteString(svgText(b.X+32, b.Y+19.5, wt.Title, 12, colorInk, "", "", ""))
 	parts.WriteString(captionButtons(b.right(), b.Y, sCaption, false))
 
-	groupOrder := []struct {
-		key     string
-		caption string
-	}{
-		{"registration", wt.GroupRegistration},
-		{"language", wt.GroupLanguage},
-		{"last", wt.GroupLast},
-		{"rows", wt.GroupRows},
-		{"start", wt.GroupStart},
-	}
-	for _, g := range groupOrder {
-		span := lay.groups[g.key]
-		parts.WriteString(sGroup(lay.gx, lay.cy+dip(span[0]), lay.gw, dip(span[1]-span[0]), g.caption))
+	for i, caption := range [sGroups]string{
+		sRegistration: wt.GroupRegistration,
+		sLanguage:     wt.GroupLanguage,
+		sPicker:       wt.GroupPicker,
+		sRows:         wt.GroupRows,
+		sHistory:      wt.GroupHistory,
+		sStart:        wt.GroupStart,
+	} {
+		span := lay.groups[i]
+		parts.WriteString(sGroup(lay.gx, span[0], lay.gw, span[1]-span[0], caption))
 	}
 
-	const base = 11.5
 	ix := lay.ix
+	line16 := dip(16) / 2 // from the top of a line of text to its middle
+	inRow := lay.bh / 2   // from the top of a row of buttons to the middle of its texts
+	check := func(y float64, on bool, label string) {
+		mid := y + dip(22)/2
+		parts.WriteString(sCheckbox(ix, mid-(dip(13)+2)/2, on))
+		parts.WriteString(sText(ix+dip(13)+8, mid, label))
+	}
+	buttons := func(x, y float64, labels ...string) float64 {
+		for _, label := range labels {
+			w := buttonWidth(label)
+			parts.WriteString(sButton(x, y, w, lay.bh, label, false))
+			x += w + dip(8)
+		}
+		return x
+	}
 
 	// Registration
-	parts.WriteString(svgText(ix, lay.regLineY+base, formatBraces(line.RegisteredFmt, line.RegisteredBody), sFont, colorInk, "", "", ""))
-	parts.WriteString(svgText(ix, lay.defaultY+base, line.Default, sFont, colorInk, "", "", ""))
-	x := ix
-	for _, label := range []string{wt.OpenDefaultApps, wt.RegisterAgain, wt.Unregister} {
-		w := buttonWidth(label)
-		parts.WriteString(sButton(x, lay.regButtonsY, w, lay.bh, label, false))
-		x += w + dip(8)
-	}
+	parts.WriteString(sText(ix, lay.regLineY+line16, formatBraces(line.RegisteredFmt, line.RegisteredBody)))
+	parts.WriteString(sText(ix, lay.defaultY+line16, line.Default))
+	buttons(ix, lay.regButtonsY, wt.OpenDefaultApps, wt.RegisterAgain, wt.Unregister)
 
 	// Language
-	parts.WriteString(svgText(ix, lay.langY+(lay.bh-dip(16))/2+base, wt.LanguageLabel, sFont, colorInk, "", "", ""))
+	parts.WriteString(sText(ix, lay.langY+inRow, wt.LanguageLabel))
 	parts.WriteString(sCombo(lay.comboX, lay.langY, lay.comboW, lay.bh, combo))
 
-	// Last choice
-	parts.WriteString(sCheckbox(ix, lay.rememberY+2, true))
-	parts.WriteString(svgText(ix+dip(13)+8, lay.rememberY+base+1, wt.RememberLast, sFont, colorInk, "", "", ""))
+	// Picker window: the saved choice shares the row of remember-last
+	mid := lay.rememberY + inRow
+	widths := sPickerRowWidths[lang]
+	labelX := ix + dip(13) + 8
+	parts.WriteString(sCheckbox(ix, mid-(dip(13)+2)/2, true))
+	parts.WriteString(sFitted(labelX, mid, wt.RememberLast, widths[0]))
+	parts.WriteString(sFitted(labelX+widths[0]*sFont/12+dip(16), mid, formatBraces(line.Saved, t.Saved), widths[1]))
 	fw := buttonWidth(wt.ForgetLast)
-	parts.WriteString(svgText(ix, lay.savedY+(lay.bh-dip(16))/2+base, formatBraces(line.Saved, t.Saved), sFont, colorInk, "", "", ""))
-	parts.WriteString(sButton(ix+lay.iw-fw, lay.savedY, fw, lay.bh, wt.ForgetLast, false))
+	parts.WriteString(sButton(ix+lay.iw-fw, lay.rememberY, fw, lay.bh, wt.ForgetLast, false))
+	check(lay.openButtonY, true, wt.OpenButton)
 
 	// Browsers and profiles
-	parts.WriteString(svgText(ix, lay.noteY+base, wt.RowsNote, sFont, colorInk, "", "", ""))
+	parts.WriteString(sText(ix, lay.noteY+line16, wt.RowsNote))
 	parts.WriteString(svgRect(ix+0.5, lay.listY+0.5, lay.listW-1, lay.listH-1, "#ffffff", "#828790", 0, ""))
 	browsers := [3]string{"Google Chrome", "Google Chrome", "Microsoft Edge"}
 	parts.WriteString(svgRect(ix+1.5, lay.listY+3, lay.listW-3, lay.itemH, "#e5e5e5", "", 0, ""))
@@ -245,7 +309,7 @@ func settingsWindow(lang string, lay settingsLayout, checks [3]string, status, c
 			parts.WriteString(sCheckbox(bx, by, false))
 			fmt.Fprintf(&parts, `<g class="%s">%s</g>`, state, sCheckbox(bx, by, true))
 		}
-		parts.WriteString(svgText(bx+dip(13)+8, y+lay.itemH/2+4, br+profileSep+t.Profiles[i], sFont, colorInk, "", "", ""))
+		parts.WriteString(sText(bx+dip(13)+8, y+lay.itemH/2, br+profileSep+t.Profiles[i]))
 	}
 	bx := ix + lay.listW + dip(8)
 	rowBtns := []struct {
@@ -260,18 +324,30 @@ func settingsWindow(lang string, lay settingsLayout, checks [3]string, status, c
 		parts.WriteString(sButton(bx, lay.listY+float64(i)*(lay.bh+dip(6)), lay.colW, lay.bh, btn.label, btn.disabled))
 	}
 
+	// History and system tray
+	check(lay.trayY, false, wt.Tray) // off by default
+	check(lay.historyY, true, wt.History)
+	parts.WriteString(sText(ix, lay.hotkeyY+inRow, wt.HotkeyLabel))
+	x := ix + textWidth(wt.HotkeyLabel) + dip(8)
+	parts.WriteString(sEdit(x, lay.hotkeyY+dip(1), dip(150), sampleHotkey))
+	buttons(x+dip(156), lay.hotkeyY, wt.Apply, wt.Disable)
+	parts.WriteString(sText(ix, lay.limitY+inRow, wt.LimitLabel))
+	x = ix + textWidth(wt.LimitLabel) + dip(8)
+	parts.WriteString(sEdit(x, lay.limitY+dip(1), dip(76), sampleLimit))
+	x = buttons(x+dip(82), lay.limitY, wt.Apply)
+	parts.WriteString(sText(x+dip(4), lay.limitY+inRow, formatBraces(line.HistoryCount, sampleHistory)))
+	buttons(ix, lay.historyBtnY, wt.OpenHistory, wt.ClearHistory)
+
 	// Start menu and location
-	parts.WriteString(sCheckbox(ix, lay.startY+2, true))
-	parts.WriteString(svgText(ix+dip(13)+8, lay.startY+base+1, wt.StartMenu, sFont, colorInk, "", "", ""))
+	check(lay.startY, true, wt.StartMenu)
 	ow := buttonWidth(wt.OpenFolder)
-	parts.WriteString(svgText(ix, lay.versionY+(lay.bh-dip(16))/2+base,
-		formatBraces(line.Version, sampleVersion, exeShown), sFont, colorInk, "", "", ""))
+	parts.WriteString(sText(ix, lay.versionY+inRow, formatBraces(line.Version, sampleVersion, exeShown)))
 	parts.WriteString(sButton(ix+lay.iw-ow, lay.versionY, ow, lay.bh, wt.OpenFolder, false))
 
 	// status line and Close
 	cw := buttonWidth(wt.Close)
 	if status != "" {
-		parts.WriteString(svgText(lay.x+dip(12), lay.bottomY+(lay.bh-dip(16))/2+base, status, sFont, colorInk, "", "", ""))
+		parts.WriteString(sText(lay.x+dip(12), lay.bottomY+inRow, status))
 	}
 	parts.WriteString(sButton(lay.x+lay.w-dip(12)-cw, lay.bottomY, cw, lay.bh, wt.Close, false))
 	return parts.String()
@@ -387,7 +463,7 @@ func SettingsScene(lang string) string {
 	otherStatus := formatBraces(settingsLines[otherLang].SetTo, "lang", otherLang)
 	first := settingsWindow(lang, lay, [3]string{"on", "on", checked}, "",
 		formatBraces(settingsLines[lang].SameAsWindows, langName[lang]))
-	statusLayer := svgText(lay.x+dip(12), lay.bottomY+(lay.bh-dip(16))/2+11.5, statusText, sFont, colorInk, "", "", "")
+	statusLayer := sText(lay.x+dip(12), lay.bottomY+lay.bh/2, statusText)
 	second := settingsWindow(otherLang, otherLay, [3]string{"on", "on", "off"}, otherStatus, langName[otherLang])
 
 	ringPoints := [3][2]float64{row3, comboAt, otherItem}

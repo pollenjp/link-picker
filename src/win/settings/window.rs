@@ -85,10 +85,11 @@ const ID_UNREGISTER: i32 = 105;
 const ID_GRP_LANG: i32 = 110;
 const ID_LANG_LABEL: i32 = 111;
 const ID_LANG: i32 = 112;
-const ID_GRP_LAST: i32 = 120;
+const ID_GRP_PICKER: i32 = 120;
 const ID_REMEMBER: i32 = 121;
 const ID_SAVED: i32 = 122;
 const ID_FORGET: i32 = 123;
+const ID_OPEN_BUTTON: i32 = 124;
 const ID_GRP_ROWS: i32 = 130;
 const ID_ROWS_NOTE: i32 = 131;
 const ID_ROWS: i32 = 132;
@@ -126,10 +127,11 @@ struct Controls {
     grp_lang: HWND,
     lang_label: HWND,
     lang: HWND,
-    grp_last: HWND,
+    grp_picker: HWND,
     remember: HWND,
     saved: HWND,
     forget: HWND,
+    open_button: HWND,
     grp_rows: HWND,
     rows_note: HWND,
     rows: HWND,
@@ -159,7 +161,7 @@ struct Controls {
 }
 
 impl Controls {
-    fn all(&self) -> [HWND; 39] {
+    fn all(&self) -> [HWND; 40] {
         [
             self.grp_reg,
             self.reg_line,
@@ -170,10 +172,11 @@ impl Controls {
             self.grp_lang,
             self.lang_label,
             self.lang,
-            self.grp_last,
+            self.grp_picker,
             self.remember,
             self.saved,
             self.forget,
+            self.open_button,
             self.grp_rows,
             self.rows_note,
             self.rows,
@@ -399,16 +402,21 @@ fn layout(app: &App, dpi: u32) -> (i32, i32) {
     y += bh + pad;
     place(c.grp_lang, gx, top, gw, y - top);
     y += gap;
-    // 前の選択
+    // 選ぶ窓
     let top = y;
     y += cap;
-    place(c.remember, ix, y, iw, line + s(6));
-    y += line + s(10);
+    // 控えはチェックの右に置く (低い画面で窓の下が切れないように、窓の高さを増やさない)。24 は四角とその後ろの空き
+    let rw = measure(hwnd, font, &window_text(c.remember), 0, false).0 + s(24);
     let fw = button_w(c.forget);
-    place(c.saved, ix, y + (bh - line) / 2, iw - fw - s(8), line);
+    let sx = ix + rw + s(8);
+    let sw = (ix + iw - fw - s(8) - sx).max(0);
+    place(c.remember, ix, y + (bh - line - s(6)) / 2, rw, line + s(6));
+    place(c.saved, sx, y + (bh - line) / 2, sw, line);
     place(c.forget, ix + iw - fw, y, fw, bh);
-    y += bh + pad;
-    place(c.grp_last, gx, top, gw, y - top);
+    y += bh + s(4);
+    place(c.open_button, ix, y, iw, line + s(6));
+    y += line + s(6) + pad;
+    place(c.grp_picker, gx, top, gw, y - top);
     y += gap;
     // ブラウザと profile
     let top = y;
@@ -553,9 +561,10 @@ fn apply_texts(app: &App) {
         (c.unregister, t.unregister),
         (c.grp_lang, t.group_language),
         (c.lang_label, t.language_label),
-        (c.grp_last, t.group_last),
+        (c.grp_picker, t.group_picker),
         (c.remember, t.remember_last),
         (c.forget, t.forget_last),
+        (c.open_button, t.open_button_at_cursor),
         (c.grp_rows, t.group_rows),
         (c.rows_note, t.rows_note),
         (c.up, t.up),
@@ -645,22 +654,35 @@ fn refresh(app: &App) {
     let lang = app.lang.get();
     let t = text::window(lang);
     let c = app.controls.get();
-    let (reg, default, lang_item, remember, history, limit, hotkey, tray_item, start, info, rows) =
-        app.with_ctx(|ctx| {
-            (
-                engine::get(ctx, &Name::Registered),
-                engine::get(ctx, &Name::DefaultBrowser),
-                engine::get(ctx, &Name::Lang),
-                engine::get(ctx, &Name::RememberLast),
-                engine::get(ctx, &Name::History),
-                engine::get(ctx, &Name::HistoryLimit),
-                engine::get(ctx, &Name::HistoryHotkey),
-                engine::get(ctx, &Name::Tray),
-                engine::get(ctx, &Name::StartMenu),
-                engine::info(ctx),
-                engine::rows(ctx),
-            )
-        });
+    let (
+        reg,
+        default,
+        lang_item,
+        remember,
+        open_button,
+        history,
+        limit,
+        hotkey,
+        tray_item,
+        start,
+        info,
+        rows,
+    ) = app.with_ctx(|ctx| {
+        (
+            engine::get(ctx, &Name::Registered),
+            engine::get(ctx, &Name::DefaultBrowser),
+            engine::get(ctx, &Name::Lang),
+            engine::get(ctx, &Name::RememberLast),
+            engine::get(ctx, &Name::OpenButtonAtCursor),
+            engine::get(ctx, &Name::History),
+            engine::get(ctx, &Name::HistoryLimit),
+            engine::get(ctx, &Name::HistoryHotkey),
+            engine::get(ctx, &Name::Tray),
+            engine::get(ctx, &Name::StartMenu),
+            engine::info(ctx),
+            engine::rows(ctx),
+        )
+    });
     set_text(c.reg_line, &text::registration_line(lang, &reg));
     set_text(c.default_line, &text::default_line(lang, &default));
     let registered = reg.state != State::Missing;
@@ -682,6 +704,7 @@ fn refresh(app: &App) {
     set_check(c.remember, remember.value.as_deref() != Some("off"));
     set_text(c.saved, &text::saved_line(lang, info.last.as_deref()));
     enable(c.forget, info.last.is_some());
+    set_check(c.open_button, open_button.value.as_deref() != Some("off"));
     fill_rows(app, &rows);
     let selected = selected_row(c.rows);
     enable(c.up, selected.is_some_and(|i| i > 0));
@@ -823,6 +846,11 @@ fn on_command(app: &App, wparam: WPARAM) {
         ID_UNREGISTER => set_one(app, Name::Registered, Want::On(false)),
         ID_REMEMBER => set_one(app, Name::RememberLast, Want::On(is_checked(c.remember))),
         ID_FORGET => act(app, engine::forget_last),
+        ID_OPEN_BUTTON => set_one(
+            app,
+            Name::OpenButtonAtCursor,
+            Want::On(is_checked(c.open_button)),
+        ),
         ID_UP => move_row(app, false),
         ID_DOWN => move_row(app, true),
         ID_RESET_ORDER => set_one(app, Name::BrowserOrder, Want::Order(Vec::new())),
@@ -1043,6 +1071,7 @@ fn create_controls(hwnd: HWND, instance: HINSTANCE) -> windows::core::Result<Con
         remember: child(bt, check, none, ID_REMEMBER)?,
         saved: child(st, label, none, ID_SAVED)?,
         forget: child(bt, button, none, ID_FORGET)?,
+        open_button: child(bt, check, none, ID_OPEN_BUTTON)?,
         rows_note: child(st, wrap, none, ID_ROWS_NOTE)?,
         rows: child(
             WC_LISTVIEWW,
@@ -1092,7 +1121,7 @@ fn create_controls(hwnd: HWND, instance: HINSTANCE) -> windows::core::Result<Con
     };
     c.grp_reg = child(bt, group, none, ID_GRP_REG)?;
     c.grp_lang = child(bt, group, none, ID_GRP_LANG)?;
-    c.grp_last = child(bt, group, none, ID_GRP_LAST)?;
+    c.grp_picker = child(bt, group, none, ID_GRP_PICKER)?;
     c.grp_rows = child(bt, group, none, ID_GRP_ROWS)?;
     c.grp_history = child(bt, group, none, ID_GRP_HISTORY)?;
     c.grp_start = child(bt, group, none, ID_GRP_START)?;

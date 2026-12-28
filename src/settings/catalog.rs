@@ -14,6 +14,8 @@ pub enum Name {
     Lang,
     /// `remember-last`。
     RememberLast,
+    /// `open-button-at-cursor`。
+    OpenButtonAtCursor,
     /// `history`。
     History,
     /// `history-limit`。
@@ -41,6 +43,7 @@ impl Name {
         Ok(match text {
             "lang" => Name::Lang,
             "remember-last" => Name::RememberLast,
+            "open-button-at-cursor" => Name::OpenButtonAtCursor,
             "history" => Name::History,
             "history-limit" => Name::HistoryLimit,
             "history-hotkey" => Name::HistoryHotkey,
@@ -61,6 +64,7 @@ impl Name {
         match self {
             Name::Lang => "lang".to_string(),
             Name::RememberLast => "remember-last".to_string(),
+            Name::OpenButtonAtCursor => "open-button-at-cursor".to_string(),
             Name::History => "history".to_string(),
             Name::HistoryLimit => "history-limit".to_string(),
             Name::HistoryHotkey => "history-hotkey".to_string(),
@@ -79,6 +83,7 @@ impl Name {
             self,
             Name::Lang
                 | Name::RememberLast
+                | Name::OpenButtonAtCursor
                 | Name::History
                 | Name::HistoryLimit
                 | Name::HistoryHotkey
@@ -123,7 +128,8 @@ impl LangChoice {
 pub enum Want {
     /// `lang`。
     Lang(LangChoice),
-    /// `on` か `off` (`remember-last`・`history`・`browser.<行>`・`registered`・`default-browser`・`start-menu`・`tray`)。
+    /// `on` か `off` (`remember-last`・`open-button-at-cursor`・`history`・`browser.<行>`・`registered`・`default-browser`・
+    /// `start-menu`・`tray`)。
     On(bool),
     /// `history-limit` (`1..=10000`)。
     Limit(usize),
@@ -171,7 +177,8 @@ pub fn want(name: &Name, value: &str) -> Result<Want, Usage> {
             "default" => Ok(Want::Lang(LangChoice::Default)),
             _ => Err(bad()),
         },
-        Name::RememberLast | Name::History | Name::Browser(_) => match v {
+        Name::RememberLast | Name::OpenButtonAtCursor | Name::History | Name::Browser(_) => match v
+        {
             "on" | "default" => Ok(Want::On(true)),
             "off" => Ok(Want::On(false)),
             _ => Err(bad()),
@@ -271,6 +278,7 @@ mod tests {
         for name in [
             Name::Lang,
             Name::RememberLast,
+            Name::OpenButtonAtCursor,
             Name::History,
             Name::HistoryLimit,
             Name::HistoryHotkey,
@@ -298,6 +306,15 @@ mod tests {
             })
         );
         assert_eq!(want(&Name::RememberLast, "default"), Ok(Want::On(true)));
+        assert_eq!(
+            want(&Name::OpenButtonAtCursor, "default"),
+            Ok(Want::On(true))
+        );
+        assert_eq!(want(&Name::OpenButtonAtCursor, "off"), Ok(Want::On(false)));
+        assert!(matches!(
+            want(&Name::OpenButtonAtCursor, "yes"),
+            Err(Usage::BadValue { .. })
+        ));
         assert_eq!(want(&Name::Browser("x".into()), "off"), Ok(Want::On(false)));
         assert_eq!(
             want(&Name::BrowserOrder, " a , b ,A "),

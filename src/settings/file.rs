@@ -16,6 +16,8 @@ pub const LANG: &str = "lang";
 /// フィールドの名前。
 pub const REMEMBER_LAST: &str = "rememberLast";
 /// フィールドの名前。
+pub const OPEN_BUTTON_AT_CURSOR: &str = "openButtonAtCursor";
+/// フィールドの名前。
 pub const HISTORY: &str = "history";
 /// フィールドの名前。
 pub const HISTORY_LIMIT: &str = "historyLimit";
@@ -33,6 +35,8 @@ pub struct Prefs {
     pub lang: LangChoice,
     /// `remember-last`。
     pub remember_last: bool,
+    /// `open-button-at-cursor` (選ぶ窓を、「開く」がカーソルの下に来るように出すか)。
+    pub open_button_at_cursor: bool,
     /// `history` (開いたページの履歴を記録するか)。
     pub history: bool,
     /// `history-limit` (保存件数上限)。
@@ -50,6 +54,7 @@ impl Default for Prefs {
         Prefs {
             lang: LangChoice::Default,
             remember_last: true,
+            open_button_at_cursor: true,
             history: true,
             history_limit: DEFAULT_LIMIT,
             history_hotkey: HotkeySetting::default(),
@@ -106,6 +111,12 @@ pub fn parse(text: Option<&str>) -> Parsed {
         match v.as_bool() {
             Some(b) => prefs.remember_last = b,
             None => parsed.ignored.push((REMEMBER_LAST, v.to_string())),
+        }
+    }
+    if let Some(v) = obj.get(OPEN_BUTTON_AT_CURSOR) {
+        match v.as_bool() {
+            Some(b) => prefs.open_button_at_cursor = b,
+            None => parsed.ignored.push((OPEN_BUTTON_AT_CURSOR, v.to_string())),
         }
     }
     if let Some(v) = obj.get(HISTORY) {
@@ -170,6 +181,11 @@ pub fn render(old: Option<&str>, prefs: &Prefs) -> String {
         obj.remove(REMEMBER_LAST);
     } else {
         obj.insert(REMEMBER_LAST.into(), Value::from(false));
+    }
+    if prefs.open_button_at_cursor {
+        obj.remove(OPEN_BUTTON_AT_CURSOR);
+    } else {
+        obj.insert(OPEN_BUTTON_AT_CURSOR.into(), Value::from(false));
     }
     if prefs.history {
         obj.remove(HISTORY);
@@ -304,6 +320,29 @@ mod tests {
         assert_eq!(resolve_lang(LangChoice::Ja, Lang::En), Lang::Ja);
         assert_eq!(resolve_lang(LangChoice::Default, Lang::Ja), Lang::Ja);
         assert_eq!(resolve_lang(LangChoice::Default, Lang::En), Lang::En);
+    }
+
+    #[test]
+    fn open_button_at_cursor_is_on_unless_the_file_says_false() {
+        assert!(parse(None).prefs.open_button_at_cursor);
+        assert!(parse(Some(r#"{"v":1}"#)).prefs.open_button_at_cursor);
+        let off = parse(Some(r#"{"v":1,"openButtonAtCursor":false}"#)).prefs;
+        assert!(!off.open_button_at_cursor);
+
+        let text = render(None, &off);
+        let v: Value = serde_json::from_str(&text).unwrap();
+        assert_eq!(v[OPEN_BUTTON_AT_CURSOR], false);
+        assert_eq!(parse(Some(&text)).prefs, off);
+        let text = render(Some(&text), &Prefs::default());
+        let v: Value = serde_json::from_str(&text).unwrap();
+        assert!(
+            v.get(OPEN_BUTTON_AT_CURSOR).is_none(),
+            "the default is not written"
+        );
+
+        let bad = parse(Some(r#"{"openButtonAtCursor":"no"}"#));
+        assert!(bad.prefs.open_button_at_cursor);
+        assert_eq!(bad.ignored, [(OPEN_BUTTON_AT_CURSOR, "\"no\"".to_string())]);
     }
 
     #[test]

@@ -5,169 +5,29 @@
 //! 窓を使うので、`CI` があるときだけ流す (机の上で流すと、利用者の窓を前に出して閉じてしまう)。
 #![cfg(windows)]
 
-use std::ffi::OsString;
-use std::io::Read;
-use std::os::windows::ffi::OsStringExt;
-use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Stdio};
-use std::time::{Duration, Instant};
+mod common;
 
+use std::path::Path;
+use std::sync::{Mutex, PoisonError};
+use std::time::Duration;
+
+use common::{EXE, Running, Sandbox, TEST_REGISTRY, exit_code, may_use_the_screen, wait_for};
 use serde_json::Value;
 use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
-use windows::Win32::Storage::FileSystem::GetLongPathNameW;
 use windows::Win32::UI::WindowsAndMessaging::{
-    EnumWindows, FindWindowW, GetClassNameW, PostMessageW, WM_CLOSE,
+    BM_GETCHECK, BM_SETCHECK, EnumWindows, FindWindowW, GetClassNameW, GetDlgItem, IsWindowVisible,
+    PostMessageW, SMTO_ABORTIFHUNG, SendMessageTimeoutW, WM_CLOSE, WM_COMMAND,
 };
-use windows::core::{BOOL, HSTRING, PCWSTR, w};
+use windows::core::{BOOL, PCWSTR, w};
 use windows_registry::CURRENT_USER;
 
-const EXE: &str = env!("CARGO_BIN_EXE_link-picker");
-const TEST_REGISTRY: &str = "LINK_PICKER_TEST_REGISTRY";
 const CLASS_KEY: &str = r"Software\Classes\LinkPickerURL";
 const CLIENT_KEY: &str = r"Software\Clients\StartMenuInternet\LinkPicker";
 
-/// exe を待つ長さの上限 (止まった exe が CI の job を止めないように)。
-const EXE_TIMEOUT: Duration = Duration::from_secs(60);
-
-/// パスの長い名前 (GitHub の runner の `%TEMP%` は 8.3 の短い名前になっている)。
-fn long_path(path: &Path) -> PathBuf {
-    let mut buf = vec![0u16; 1024];
-    // SAFETY: buffer の長さを渡すだけ。
-    let n = unsafe { GetLongPathNameW(&HSTRING::from(path.as_os_str()), Some(&mut buf)) } as usize;
-    if n == 0 || n >= buf.len() {
-        return path.to_path_buf();
-    }
-    PathBuf::from(OsString::from_wide(&buf[..n]))
-}
-
-/// 起こした子のプロセス。落とすと、まだ動いていれば止める。
-struct Running(Child);
-
-impl Drop for Running {
-    fn drop(&mut self) {
-        if matches!(self.0.try_wait(), Ok(None)) {
-            let _ = self.0.kill();
-            let _ = self.0.wait();
-        }
-    }
-}
-
-/// 一時フォルダと一時のキー。落とすと消す。
-struct Sandbox {
-    dir: PathBuf,
-    registry: String,
-}
-
-impl Sandbox {
-    fn new(name: &str) -> Sandbox {
-        let id = format!("{name}-{}", std::process::id());
-        let dir = long_path(&std::env::temp_dir()).join(format!("link-picker-test-{id}"));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(dir.join("appdata").join("link-picker")).unwrap();
-        std::fs::create_dir_all(dir.join("localappdata")).unwrap();
-        let sandbox = Sandbox {
-            dir,
-            registry: format!(r"Software\link-picker-test\{id}"),
-        };
-        // 出力を英語にする (試験の process のコンソールの code page によらず読めるように)
-        std::fs::write(sandbox.settings_path(), "{\"v\":1,\"lang\":\"en\"}\n").unwrap();
-        sandbox
-    }
-
-    fn appdata(&self) -> PathBuf {
-        self.dir.join("appdata")
-    }
-
-    fn localappdata(&self) -> PathBuf {
-        self.dir.join("localappdata")
-    }
-
-    fn settings_path(&self) -> PathBuf {
-        self.appdata().join("link-picker").join("settings.json")
-    }
-
-    fn state_path(&self) -> PathBuf {
-        self.appdata().join("link-picker").join("state.json")
-    }
-
-    fn history_path(&self) -> PathBuf {
-        self.appdata().join("link-picker").join("history.json")
-    }
-
-    fn shortcut_path(&self) -> PathBuf {
-        self.appdata()
-            .join(r"Microsoft\Windows\Start Menu\Programs")
-            .join("Link Picker.lnk")
-    }
-
-    fn command(&self, exe: &Path) -> Command {
-        let mut cmd = Command::new(exe);
-        cmd.env("APPDATA", self.appdata())
-            .env("LOCALAPPDATA", self.localappdata())
-            .env(TEST_REGISTRY, &self.registry);
-        cmd
-    }
-
-    fn run_exe(&self, exe: &Path, args: &[&str]) -> (i32, String) {
-        let mut child = Running(
-            self.command(exe)
-                .args(args)
-                .stdin(Stdio::null())
-                .stdout(Stdio::piped())
-                .stderr(Stdio::null())
-                .spawn()
-                .expect("the exe starts"),
-        );
-        let mut stdout = child.0.stdout.take().unwrap();
-        let reader = std::thread::spawn(move || {
-            let mut text = Vec::new();
-            let _ = stdout.read_to_end(&mut text);
-            String::from_utf8_lossy(&text).into_owned()
-        });
-        let mut status = None;
-        let ended = wait_for(EXE_TIMEOUT, || {
-            status = child.0.try_wait().unwrap();
-            status.is_some()
-        });
-        assert!(ended, "{exe:?} {args:?} did not end within {EXE_TIMEOUT:?}");
-        let out = reader.join().unwrap();
-        (status.unwrap().code().unwrap_or(-1), out)
-    }
-
-    fn run(&self, args: &[&str]) -> (i32, String) {
-        self.run_exe(Path::new(EXE), args)
-    }
-
-    fn settings(&self) -> Value {
-        serde_json::from_str(&std::fs::read_to_string(self.settings_path()).unwrap()).unwrap()
-    }
-
-    fn reg_value(&self, key: &str, name: &str) -> Option<String> {
-        CURRENT_USER
-            .open(format!(r"{}\{key}", self.registry))
-            .and_then(|k| k.get_string(name))
-            .ok()
-    }
-
-    fn set_user_choice(&self, scheme: &str, progid: &str) {
-        let key = format!(
-            r"{}\Software\Microsoft\Windows\Shell\Associations\UrlAssociations\{scheme}\UserChoice",
-            self.registry
-        );
-        CURRENT_USER
-            .create(key)
-            .unwrap()
-            .set_string("ProgId", progid)
-            .unwrap();
-    }
-}
-
-impl Drop for Sandbox {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.dir);
-        let _ = CURRENT_USER.remove_tree(&self.registry);
-    }
-}
+/// 設定の窓を待つ長さの上限。
+const WINDOW_TIMEOUT: Duration = Duration::from_secs(15);
+/// 設定の窓はログオンごとに 1 つなので、窓を使う試験は 1 つずつ流す。
+static ONE_WINDOW: Mutex<()> = Mutex::new(());
 
 fn get(sandbox: &Sandbox, name: &str) -> String {
     let (code, out) = sandbox.run(&["--settings", "get", name]);
@@ -465,6 +325,7 @@ fn list_json_shape() {
         "default-browser",
         "lang",
         "remember-last",
+        "open-button-at-cursor",
         "history",
         "history-limit",
         "history-hotkey",
@@ -522,6 +383,29 @@ fn history_and_hotkey_settings_roundtrip() {
     // Invalid values exit 2
     assert_eq!(s.run(&["--settings", "set", "history-limit", "0"]).0, 2);
     assert_eq!(s.run(&["--settings", "set", "history-hotkey", "H"]).0, 2);
+}
+
+#[test]
+fn open_button_at_cursor_roundtrip() {
+    let s = Sandbox::new("open-button");
+    assert_eq!(get(&s, "open-button-at-cursor"), "on");
+    let (code, out) = s.run(&["--settings", "set", "open-button-at-cursor", "off"]);
+    assert_eq!(code, 0, "{out}");
+    assert_eq!(s.settings()["openButtonAtCursor"], false);
+    assert_eq!(get(&s, "open-button-at-cursor"), "off");
+    let check = |value: &str| {
+        let wanted = format!("open-button-at-cursor={value}");
+        s.run(&["--settings", "check", &wanted]).0
+    };
+    assert_eq!((check("off"), check("on")), (0, 1));
+    let (code, out) = s.run(&["--settings", "set", "open-button-at-cursor=on"]);
+    assert_eq!(code, 0, "{out}");
+    assert!(
+        s.settings().get("openButtonAtCursor").is_none(),
+        "the default is not written"
+    );
+    let (code, out) = s.run(&["--settings", "set", "open-button-at-cursor", "yes"]);
+    assert_eq!(code, 2, "{out}");
 }
 
 #[test]
@@ -631,62 +515,88 @@ fn count_windows() -> usize {
     count
 }
 
-fn wait_for(limit: Duration, mut done: impl FnMut() -> bool) -> bool {
-    let end = Instant::now() + limit;
-    while Instant::now() < end {
-        if done() {
-            return true;
-        }
-        std::thread::sleep(Duration::from_millis(100));
-    }
-    done()
+/// 設定の窓を開き、見えるまで待つ。
+fn open_window(s: &Sandbox) -> (Running, HWND) {
+    let child = s.spawn_quiet(&[]);
+    // SAFETY: 窓が見えているかを読むだけ。
+    let shown = || find_window().filter(|h| unsafe { IsWindowVisible(*h) }.as_bool());
+    assert!(
+        wait_for(WINDOW_TIMEOUT, || shown().is_some()),
+        "the settings window did not open"
+    );
+    (child, shown().unwrap())
+}
+
+fn close_window(mut child: Running, hwnd: HWND) {
+    // SAFETY: 設定の窓に閉じる知らせを置くだけ。
+    unsafe { PostMessageW(Some(hwnd), WM_CLOSE, WPARAM(0), LPARAM(0)) }.unwrap();
+    assert_eq!(
+        exit_code(&mut child, WINDOW_TIMEOUT),
+        Some(0),
+        "the settings window did not close"
+    );
+}
+
+/// 窓にメッセージを送って、答えを受け取る (固まった窓を待ち続けない)。
+fn send(hwnd: HWND, msg: u32, wparam: usize, lparam: isize) -> usize {
+    let mut answer = 0usize;
+    // SAFETY: pointer を含まないメッセージを、設定の窓とその部品に送るだけ。
+    let sent = unsafe {
+        SendMessageTimeoutW(
+            hwnd,
+            msg,
+            WPARAM(wparam),
+            LPARAM(lparam),
+            SMTO_ABORTIFHUNG,
+            10_000,
+            Some(&mut answer),
+        )
+    };
+    assert_ne!(sent.0, 0, "no answer to the message {msg:#x}");
+    answer
 }
 
 #[test]
 fn settings_window_is_single() {
-    if std::env::var_os("CI").is_none() {
-        eprintln!("skipped: runs only where CI is set (it opens and closes the settings window)");
+    if !may_use_the_screen() {
         return;
     }
+    let _one = ONE_WINDOW.lock().unwrap_or_else(PoisonError::into_inner);
     let s = Sandbox::new("window");
-    // 子は標準の入出力を持たない (落ちたときに残った子が、step の出力を開いたままにしないように)。落とすと止める
-    let quiet = |args: &[&str]| {
-        Running(
-            s.command(Path::new(EXE))
-                .args(args)
-                .stdin(Stdio::null())
-                .stdout(Stdio::null())
-                .stderr(Stdio::null())
-                .spawn()
-                .unwrap(),
-        )
-    };
-    let mut first = quiet(&[]);
-    assert!(
-        wait_for(Duration::from_secs(15), || find_window().is_some()),
-        "the settings window did not open"
-    );
-    let mut second = quiet(&["--settings"]);
-    let mut second_status = None;
-    assert!(
-        wait_for(Duration::from_secs(15), || {
-            second_status = second.0.try_wait().unwrap();
-            second_status.is_some()
-        }),
+    let (first, hwnd) = open_window(&s);
+    let mut second = s.spawn_quiet(&["--settings"]);
+    assert_eq!(
+        exit_code(&mut second, WINDOW_TIMEOUT),
+        Some(0),
         "the second process did not end"
     );
-    assert_eq!(second_status.unwrap().code(), Some(0));
     assert_eq!(count_windows(), 1);
-    let hwnd = find_window().unwrap();
-    // SAFETY: 設定の窓に閉じる知らせを置くだけ。
-    unsafe { PostMessageW(Some(hwnd), WM_CLOSE, WPARAM(0), LPARAM(0)) }.unwrap();
-    let mut first_status = None;
-    assert!(
-        wait_for(Duration::from_secs(15), || {
-            first_status = first.0.try_wait().unwrap();
-            first_status.is_some()
-        }),
-        "the settings window did not close"
-    );
-    assert_eq!(first_status.unwrap().code(), Some(0));
+    close_window(first, hwnd);
+}
+
+#[test]
+fn settings_window_turns_open_button_at_cursor_off_and_on() {
+    if !may_use_the_screen() {
+        return;
+    }
+    let _one = ONE_WINDOW.lock().unwrap_or_else(PoisonError::into_inner);
+    let s = Sandbox::new("window-open-button");
+    let (child, hwnd) = open_window(&s);
+    // src/win/settings/window.rs の ID_OPEN_BUTTON
+    const ID: usize = 124;
+    // SAFETY: 窓の部品を番号で引くだけ。
+    let check = unsafe { GetDlgItem(Some(hwnd), ID as i32) }.expect("the check box");
+    assert_eq!(send(check, BM_GETCHECK, 0, 0), 1, "on by default");
+    let click = |on: bool| {
+        send(check, BM_SETCHECK, usize::from(on), 0);
+        // 押した知らせ (BN_CLICKED は 0)
+        send(hwnd, WM_COMMAND, ID, check.0 as isize);
+    };
+    click(false);
+    assert_eq!(s.settings()["openButtonAtCursor"], false);
+    assert_eq!(get(&s, "open-button-at-cursor"), "off");
+    click(true);
+    assert!(s.settings().get("openButtonAtCursor").is_none());
+    assert_eq!(send(check, BM_GETCHECK, 0, 0), 1);
+    close_window(child, hwnd);
 }

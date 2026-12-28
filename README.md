@@ -7,10 +7,10 @@
 > Windows are trademarks of the Microsoft group of companies. Other names may be trademarks of their respective owners.
 
 link-picker is a small Windows app that asks, each time you click a link, which browser profile to open it in and on
-which virtual desktop. Make it your default browser: its window comes up at the cursor, on the desktop you are on, and
-by default the link opens on that desktop.
+which virtual desktop. Make it your default browser: its window comes up on the desktop you are on, with its Open button
+under the cursor, and by default the link opens on that desktop.
 
-![Animation: on Desktop 2, a click on the link https://example.com/ in a chat app brings up link-picker's window at the cursor, on the same desktop, showing the URL at the top. The left list, Browser and profile, holds profile cards with rounded avatars and browser badges (1 Work in Google Chrome, 2 Personal in Google Chrome, 3 Testing in Microsoft Edge); the right list, Desktop, holds desktop cards with Desktop 2 marked Now first and selected. The down arrow key moves to Personal (Google Chrome) and Enter opens the link: a Chrome window of the Personal profile opens in front, on Desktop 2. The strip under the screen shows Desktops 1 to 3, with Desktop 2 current all along, though Desktop 1 has a Chrome window of its own.](docs/images/readme-1-pick.en.svg)
+![Animation: on Desktop 2, a click on the link https://example.com/ in a chat app brings up link-picker's window on the same desktop, with its Open button under the cursor and the URL at the top. The left list, Browser and profile, holds profile cards with rounded avatars and browser badges (1 Work in Google Chrome, 2 Personal in Google Chrome, 3 Testing in Microsoft Edge); the right list, Desktop, holds desktop cards with Desktop 2 marked Now first and selected. The down arrow key moves to Personal (Google Chrome), and Enter, or another click on the spot, opens the link: a Chrome window of the Personal profile opens in front, on Desktop 2. The strip under the screen shows Desktops 1 to 3, with Desktop 2 current all along, though Desktop 1 has a Chrome window of its own.](docs/images/readme-1-pick.en.svg)
 
 - **Every profile.** It lists the profiles of the Chromium-based browsers it knows, read from each browser's
   `Local State` file: Google Chrome and Microsoft Edge (each with Beta, Dev and Canary), Brave (with Beta and Nightly),
@@ -23,6 +23,8 @@ by default the link opens on that desktop.
   desktop, and Windows takes you there. (Other browsers get the URL alone, and choose the window themselves.)
 - **Another desktop when you ask.** Pick another desktop, and it switches there before it opens the link.
 - **Keys.** ↑↓, Tab, digits, Enter and Esc. The profile you used last comes selected, so Enter alone opens the link.
+- **Or one more click.** The Open button comes up under the cursor, so with the mouse alone, a second click on the spot
+  opens the link.
 - **History and system tray.** Every link you open is saved locally to `%APPDATA%\link-picker\history.json` (no network requests). Open the history window any time (`link-picker --history`), or keep link-picker in the system tray (`tray=on`) and press `Ctrl+Alt+H` to reopen a recent link in another profile/desktop (`Enter`) or in its original profile (`Shift+Enter`).
 - **Settings.** A settings window, and the same settings from the command line: the registration, the language
   (English or Japanese), the rows to show and their order, history and tray options, and more.
@@ -132,8 +134,8 @@ To build the exe yourself, see [Build](#build).
 
 ### Pick a profile and a desktop
 
-Click a link in an app. link-picker's window comes up at the cursor, in front, on the current desktop, matching your
-Windows dark or light theme and highlighting the URL's domain at the top:
+Click a link in an app. link-picker's window comes up in front, on the current desktop, with its Open button under the
+cursor, matching your Windows dark or light theme and highlighting the URL's domain at the top:
 
 - the left list, Browser and profile, shows a two-line card for each profile — its profile picture (or theme-colored
   initial) with a browser badge, the profile name on the first line, and `<email> · <browser>` (or `<browser>`) on the
@@ -152,6 +154,12 @@ Windows dark or light theme and highlighting the URL's domain at the top:
 - The browser and profile of the last link you opened, and this desktop, come selected. link-picker keeps that browser
   and profile (not the desktop) in `%APPDATA%\link-picker\state.json` each time it opens a link, unless you turn
   `remember-last` off in the settings.
+- The cursor is on **Open**: when what comes selected is what you want, click again where you clicked the link. The
+  window opens up and to the left of the cursor. Where there is no room for that, as toward the left and the top of the
+  screen, link-picker moves the cursor onto the button instead. With `open-button-at-cursor` off in the settings, the
+  window comes up around the cursor, and link-picker never moves the cursor.
+- A double click on a link does not open it before you choose: as the window comes up, its buttons ignore the mouse for
+  a moment (less than 0.5 seconds, with the default double-click speed of Windows). The keys work at once.
 - The IME is off in the window, so the digits always select rows.
 - Links that an app opens in a browser of its own choosing (some parts of Windows and some apps open Microsoft Edge)
   do not go through the default browser, so they do not reach link-picker.
@@ -216,7 +224,7 @@ Then choose your default browser again in **Settings → Apps → Default apps**
 
 ## Settings
 
-![Animation: link-picker's settings window, in English, with its sections Registration (registered with this exe; Link Picker is the default browser), Language, Last choice, Browsers and profiles (Google Chrome · Work, Google Chrome · Personal and Microsoft Edge · Testing, each with a check box) and Start menu and location. A click unchecks Microsoft Edge · Testing: the window that picks a browser no longer shows that row. Then the language box is set to 日本語, and every text of the window switches to Japanese at once.](docs/images/readme-2-settings.en.svg)
+![Animation: link-picker's settings window, in English, with its sections Registration (registered with this exe; Link Picker is the default browser), Language, Picker window (select the browser and profile opened last; show the window with the mouse pointer on its Open button), Browsers and profiles (Google Chrome · Work, Google Chrome · Personal and Microsoft Edge · Testing, each with a check box), History and system tray, and Start menu and location. A click unchecks Microsoft Edge · Testing: the window that picks a browser no longer shows that row. Then the language box is set to 日本語, and every text of the window switches to Japanese at once.](docs/images/readme-2-settings.en.svg)
 
 Open the settings window from the Start menu (Link Picker), with a double click on `link-picker.exe`, or with
 `link-picker --settings`. There is one per logon session: opening it again brings it to the front. A change applies
@@ -229,7 +237,8 @@ up there too.
   without copying or removing the exe.
 - **Language.** English, 日本語, or the display language of Windows (the default). The windows and the command line
   switch at once.
-- **Last choice.** Whether the browser and profile you opened last come selected. **Forget** removes the saved choice.
+- **Picker window.** Whether the browser and profile you opened last come selected (**Forget** removes the saved
+  choice), and whether the window comes up with the mouse pointer on its Open button.
 - **Browsers and profiles.** Uncheck a row to leave it out of the window that picks a browser; **Up** and **Down**
   change the order. If every row is left out, that window shows them all.
 - **History and system tray.** Turn on system tray autostart (`tray`), toggle history recording (`history`), edit or
@@ -258,6 +267,7 @@ up there too.
 | `default-browser` | `on`, `off` (read only) | — | the defaults of Windows for `http` and `https` |
 | `lang` | `en`, `ja`, `default` | `default` | `%APPDATA%\link-picker\settings.json` |
 | `remember-last` | `on`, `off` | `on` | `settings.json` |
+| `open-button-at-cursor` | `on`, `off` | `on` | `settings.json` |
 | `history` | `on`, `off`, `default` | `on` | `settings.json` |
 | `history-limit` | `1` to `10000`, `default` | `500` | `settings.json` |
 | `history-hotkey` | `<keys>` (e.g. `Ctrl+Alt+H`), `off`, `default` | `Ctrl+Alt+H` | `settings.json` |
@@ -275,6 +285,8 @@ up there too.
   changes nothing. It exits with 1 when something could not be done, and says why on its line.
 - `default-browser` can only be read: only you can choose the default browser, in the default apps settings.
 - `remember-last off` also stops link-picker from saving the choice.
+- With `open-button-at-cursor` on, the window that picks a browser comes up with its Open button under the cursor. Off,
+  it comes up around the cursor.
 - `settings.json` keeps the fields it does not know, and a value link-picker does not take counts as the default.
 - The command line follows `lang` too. The names, the values and the JSON are the same in both languages.
 
@@ -302,6 +314,13 @@ link-picker uses public, documented Windows APIs only. It does not use the undoc
 - **Picker window.** Rendered with Win32, Windows 11 DWM attributes, Direct2D, DirectWrite and WIC, following Windows'
   `AppsUseLightTheme` setting automatically. Profile pictures and browser executable icons are decoded asynchronously
   on a background thread so the popup appears immediately with fallback avatars.
+- **Under the cursor.** link-picker places its window so that the Open button is at the cursor, and keeps the window
+  inside the work area of that screen. The window reaches up and to the left from the button, so toward the left and
+  the top of the screen it does not fit that way, and link-picker then moves the cursor onto the button
+  (`SetCursorPos`). The second press of a double click comes within the double-click time of Windows
+  (`GetDoubleClickTime`, 0.5 seconds by default) of the first. So the buttons ignore the mouse for that time from the
+  click on the link (for its time, link-picker takes the last input before it started), and for at least half of it once
+  the window is up.
 - **Desktops.** Their order and names come from the registry values that Explorer keeps under
   `HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\VirtualDesktops`. These are not a documented interface and
   may change. The current desktop is the registry value `CurrentVirtualDesktop`, checked against the desktop of
@@ -326,8 +345,9 @@ The design notes (in Japanese) are in
 [docs/superpowers/specs/2026-12-13-link-picker-design.md](docs/superpowers/specs/2026-12-13-link-picker-design.md),
 [docs/superpowers/specs/2026-12-14-settings-design.md](docs/superpowers/specs/2026-12-14-settings-design.md) (settings),
 [docs/superpowers/specs/2026-12-15-installer-design.md](docs/superpowers/specs/2026-12-15-installer-design.md) (installer and releases),
-[docs/superpowers/specs/2026-12-22-history-tray-design.md](docs/superpowers/specs/2026-12-22-history-tray-design.md) (history and system tray), and
-[docs/superpowers/specs/2026-12-26-modern-picker-ui-design.md](docs/superpowers/specs/2026-12-26-modern-picker-ui-design.md) (modern picker UI and profile icons).
+[docs/superpowers/specs/2026-12-22-history-tray-design.md](docs/superpowers/specs/2026-12-22-history-tray-design.md) (history and system tray),
+[docs/superpowers/specs/2026-12-26-modern-picker-ui-design.md](docs/superpowers/specs/2026-12-26-modern-picker-ui-design.md) (modern picker UI and profile icons), and
+[docs/superpowers/specs/2026-12-28-open-button-at-cursor-design.md](docs/superpowers/specs/2026-12-28-open-button-at-cursor-design.md) (the Open button under the cursor).
 
 ## Build
 
@@ -368,10 +388,13 @@ nix develop "path:$PWD/nix" --command cargo clippy --all-targets --target x86_64
 ```
 
 `cargo test` runs the tests of the core (URLs, arguments, `Local State`, the IDs of desktops, AppUserModelIDs, the
-browser's arguments, the registry values, the window's rows, the settings and their command line, with a fake system)
+browser's arguments, the registry values, the window's rows and its place on the screen, the settings and their command
+line, with a fake system)
 on any OS. On Windows, it also runs `tests/settings.rs`, which starts the built exe with `APPDATA` and `LOCALAPPDATA`
 pointed at a temporary folder and `LINK_PICKER_TEST_REGISTRY` at a temporary key under `HKCU`, so that the real
-registration, settings and Start menu are left alone; its test of the settings window runs only where `CI` is set.
+registration, settings and Start menu are left alone; its tests of the settings window run only where `CI` is set.
+`tests/picker.rs` brings up the picker window, moves the mouse and clicks, with a stand-in for the browser, so it runs
+only where `CI` is set too.
 
 `tests/installer.rs` checks the MSI's source on any OS: that it registers link-picker with the values that `install`
 writes, places the same Start menu shortcut, installs for the user only, keeps its UpgradeCode, and runs no code of its
@@ -412,8 +435,8 @@ The workflow stops before it builds anything unless the tag, the version in `Car
 
 GitHub Actions, on GitHub-hosted runners only:
 
-- `ci`: on `windows-2025`, `cargo fmt --check`, clippy, the tests (with those of the built exe and of the settings
-  window) and the MSVC release build; then the zip and the MSI, which it installs, modifies, upgrades and uninstalls
+- `ci`: on `windows-2025`, `cargo fmt --check`, clippy, the tests (with those of the built exe and of its windows) and
+  the MSVC release build; then the zip and the MSI, which it installs, modifies, upgrades and uninstalls
   for the runner's user, uploaded with their `.sha256` files as the artifact `link-picker-windows-x64`. On
   `ubuntu-latest`, the age of `nix/flake.lock`, and the tests and the GNU cross build in the devShell. Changes to
   documents alone do not run it.
