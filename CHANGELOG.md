@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.1.6 — 2026-12-28
+
+Rewrites the Japanese of the windows, the command output and the README in the words that Japanese Windows apps use.
+The English texts, the names of commands and settings, and what link-picker does are unchanged.
+
+- **The window that picks a browser** is now called 「選択ウィンドウ」 in Japanese, also in the heading of its section
+  in the settings window (it was 「選ぶ窓」). Its button 「やめる」 is now 「キャンセル」, its list 「開く desktop」 is now
+  「開くデスクトップ」, and the current desktop is marked 「現在」 instead of 「いま」.
+- **Settings window.** The saved choice is now shown as 「前回: …」 (it was 「控え: …」), and the button next to it is
+  「前回の選択を消去」 (it was 「控えを消す」). 「登録を外す」 is now 「登録を解除する」, 「無効」 is now
+  「無効にする」, and 「スタートメニューと置き場所」 is now 「スタートメニューとファイルの場所」.
+- **History window.** The button 「元の profile で開く」 is now 「元のプロファイルで開く」.
+- **Command output in Japanese.** For example, `link-picker --settings check` now says
+  「不一致: 現在は off、指定は on」 instead of 「違う: 今は off、欲しいのは on」. The output of `--json` and the exit
+  codes are the same as before.
+- **Japanese README.** Rewritten in the same words. Some of its headings have new names, so links to those sections
+  need the new ones.
+
 ## 0.1.5 — 2026-12-28
 
 Brings up the window that picks a browser with its Open button under the mouse cursor, so that one more click opens the
