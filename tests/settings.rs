@@ -13,10 +13,20 @@ use std::time::Duration;
 
 use common::{EXE, Running, Sandbox, TEST_REGISTRY, exit_code, may_use_the_screen, wait_for};
 use serde_json::Value;
-use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
+use windows::Win32::Foundation::{HWND, LPARAM, RECT, WPARAM};
+use windows::Win32::Graphics::Gdi::{
+    CreateFontIndirectW, DT_CALCRECT, DT_NOPREFIX, DT_SINGLELINE, DT_WORDBREAK, DeleteObject,
+    DrawTextW, GetDC, HFONT, HGDIOBJ, ReleaseDC, SelectObject,
+};
+use windows::Win32::UI::HiDpi::{
+    DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, GetDpiForWindow, SetProcessDpiAwarenessContext,
+    SystemParametersInfoForDpi,
+};
 use windows::Win32::UI::WindowsAndMessaging::{
-    BM_GETCHECK, BM_SETCHECK, EnumWindows, FindWindowW, GetClassNameW, GetDlgItem, IsWindowVisible,
-    PostMessageW, SMTO_ABORTIFHUNG, SendMessageTimeoutW, WM_CLOSE, WM_COMMAND,
+    BM_GETCHECK, BM_SETCHECK, BS_AUTOCHECKBOX, BS_GROUPBOX, EnumWindows, FindWindowW, GW_CHILD,
+    GW_HWNDNEXT, GWL_STYLE, GetClassNameW, GetDlgItem, GetWindow, GetWindowLongW, GetWindowRect,
+    IsWindowVisible, NONCLIENTMETRICSW, PostMessageW, SMTO_ABORTIFHUNG, SPI_GETNONCLIENTMETRICS,
+    SendMessageTimeoutW, WM_CLOSE, WM_COMMAND, WM_GETTEXT,
 };
 use windows::core::{BOOL, PCWSTR, w};
 use windows_registry::CURRENT_USER;
@@ -540,7 +550,7 @@ fn close_window(mut child: Running, hwnd: HWND) {
 /// 窓にメッセージを送って、答えを受け取る (固まった窓を待ち続けない)。
 fn send(hwnd: HWND, msg: u32, wparam: usize, lparam: isize) -> usize {
     let mut answer = 0usize;
-    // SAFETY: pointer を含まないメッセージを、設定の窓とその部品に送るだけ。
+    // SAFETY: 設定の窓とその部品に送るだけ。pointer を渡すのは text_of だけで、その buffer は答えを受け取るまで生きている。
     let sent = unsafe {
         SendMessageTimeoutW(
             hwnd,
@@ -599,4 +609,182 @@ fn settings_window_turns_open_button_at_cursor_off_and_on() {
     assert!(s.settings().get("openButtonAtCursor").is_none());
     assert_eq!(send(check, BM_GETCHECK, 0, 0), 1);
     close_window(child, hwnd);
+}
+
+/// 部品の字 (`WM_GETTEXT` は、ほかの process の部品にも buffer を渡せる)。
+fn text_of(hwnd: HWND) -> String {
+    let mut buf = [0u16; 1024];
+    let n = send(hwnd, WM_GETTEXT, buf.len(), buf.as_mut_ptr() as isize);
+    String::from_utf16_lossy(&buf[..n])
+}
+
+/// 設定の窓の部品 1 つ。
+struct Part {
+    class: String,
+    text: String,
+    style: u32,
+    rect: RECT,
+}
+
+impl Part {
+    /// ボタンの種類 (`BS_…`)。ボタンでなければ None。
+    fn button(&self) -> Option<i32> {
+        (self.class == "Button").then_some((self.style & 0xf) as i32)
+    }
+}
+
+fn parts(hwnd: HWND) -> Vec<Part> {
+    let mut parts = Vec::new();
+    // SAFETY: 窓の子を順にたどり、class・style・位置を読むだけ。
+    unsafe {
+        let mut next = GetWindow(hwnd, GW_CHILD);
+        while let Ok(child) = next {
+            let mut name = [0u16; 64];
+            let n = GetClassNameW(child, &mut name).max(0) as usize;
+            let mut rect = RECT::default();
+            GetWindowRect(child, &mut rect).unwrap();
+            parts.push(Part {
+                class: String::from_utf16_lossy(&name[..n]),
+                text: text_of(child),
+                style: GetWindowLongW(child, GWL_STYLE) as u32,
+                rect,
+            });
+            next = GetWindow(child, GW_HWNDNEXT);
+        }
+    }
+    parts
+}
+
+/// 設定の窓と同じ字体 (Windows の UI の字体) で、字の大きさを測る。
+struct Ruler(HFONT);
+
+impl Ruler {
+    fn new(dpi: u32) -> Ruler {
+        let mut metrics = NONCLIENTMETRICSW {
+            cbSize: std::mem::size_of::<NONCLIENTMETRICSW>() as u32,
+            ..Default::default()
+        };
+        // SAFETY: metrics は呼んでいる間だけ生きていればよい。字は落とすときに消す。
+        unsafe {
+            SystemParametersInfoForDpi(
+                SPI_GETNONCLIENTMETRICS.0,
+                metrics.cbSize,
+                Some(&mut metrics as *mut NONCLIENTMETRICSW as *mut core::ffi::c_void),
+                0,
+                dpi,
+            )
+            .unwrap();
+            Ruler(CreateFontIndirectW(&metrics.lfMessageFont))
+        }
+    }
+
+    /// 字の幅と高さ。`wrap` があれば、その幅で折り返す。
+    fn size(&self, text: &str, wrap: Option<i32>) -> (i32, i32) {
+        // 長さ 0 でも、DrawTextW は渡した所を読む
+        if text.is_empty() {
+            return (0, 0);
+        }
+        let mut buf: Vec<u16> = text.encode_utf16().collect();
+        let mut rect = RECT {
+            right: wrap.unwrap_or(1),
+            ..Default::default()
+        };
+        let lines = if wrap.is_some() {
+            DT_WORDBREAK
+        } else {
+            DT_SINGLELINE
+        };
+        // SAFETY: 画面の DC は借りてすぐ返し、選んだ字も戻す。
+        unsafe {
+            let dc = GetDC(None);
+            let old = SelectObject(dc, HGDIOBJ(self.0.0));
+            DrawTextW(dc, &mut buf, &mut rect, DT_CALCRECT | DT_NOPREFIX | lines);
+            SelectObject(dc, old);
+            ReleaseDC(None, dc);
+        }
+        (rect.right, rect.bottom)
+    }
+}
+
+impl Drop for Ruler {
+    fn drop(&mut self) {
+        // SAFETY: 自分で作った字を消すだけ。
+        let _ = unsafe { DeleteObject(HGDIOBJ(self.0.0)) };
+    }
+}
+
+/// 英語でも日本語でも、部品の字が切れず、部品が重ならない。日本語の窓が、英語の窓より下へ伸びない (低い画面では、
+/// 窓の下がもう画面の端に届いている)。
+#[test]
+fn settings_window_texts_fit_in_both_languages() {
+    if !may_use_the_screen() {
+        return;
+    }
+    let _one = ONE_WINDOW.lock().unwrap_or_else(PoisonError::into_inner);
+    // SAFETY: この process の座標を物理 px にするだけ。2 度目からは失敗する。
+    let _ = unsafe { SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) };
+    // STATIC の style (Win32_System_SystemServices の feature を入れずに済ませる)
+    const SS_ENDELLIPSIS: u32 = 0x4000;
+    const SS_PATHELLIPSIS: u32 = 0x8000;
+    let mut heights = Vec::new();
+    for lang in ["en", "ja"] {
+        let s = Sandbox::new(&format!("window-texts-{lang}"));
+        assert_eq!(s.run(&["--settings", "set", "lang", lang]).0, 0);
+        std::fs::write(
+            s.state_path(),
+            r#"{"version":1,"last":{"browser":"C:\\x\\b.exe","profile":"Default"}}"#,
+        )
+        .unwrap();
+        let (child, hwnd) = open_window(&s);
+        // SAFETY: 窓の DPI と位置を読むだけ。
+        let (dpi, top) = unsafe {
+            let mut rect = RECT::default();
+            GetWindowRect(hwnd, &mut rect).unwrap();
+            (GetDpiForWindow(hwnd), rect.top)
+        };
+        let parts = parts(hwnd);
+        close_window(child, hwnd);
+
+        let px = |dip: i32| dip * dpi as i32 / 96;
+        let ruler = Ruler::new(dpi);
+        for p in &parts {
+            let (w, h) = (p.rect.right - p.rect.left, p.rect.bottom - p.rect.top);
+            let need = ruler.size(&p.text, None).0;
+            let fits = match p.button() {
+                // 見出しの左右の線、四角とその後ろの空き、ボタンの縁
+                Some(BS_GROUPBOX) => need + px(16) <= w,
+                Some(BS_AUTOCHECKBOX) => need + px(20) <= w,
+                Some(_) => need + px(12) <= w,
+                None if p.class != "Static" => true,
+                // exe のパスは、途中を省いてよい
+                None if p.style & SS_PATHELLIPSIS != 0 => true,
+                None if p.style & SS_ENDELLIPSIS != 0 => need <= w,
+                None => ruler.size(&p.text, Some(w)).1 <= h,
+            };
+            assert!(fits, "{lang}: {:?} does not fit in {w} x {h}", p.text);
+        }
+
+        let (groups, inner): (Vec<&Part>, Vec<&Part>) =
+            parts.iter().partition(|p| p.button() == Some(BS_GROUPBOX));
+        assert_eq!(groups.len(), 6, "{lang}: the groups");
+        let right = groups.iter().map(|p| p.rect.right).max().unwrap();
+        for (i, a) in inner.iter().enumerate() {
+            assert!(a.rect.right <= right, "{lang}: {:?} sticks out", a.text);
+            for b in &inner[i + 1..] {
+                let apart = a.rect.right <= b.rect.left
+                    || b.rect.right <= a.rect.left
+                    || a.rect.bottom <= b.rect.top
+                    || b.rect.bottom <= a.rect.top;
+                assert!(apart, "{lang}: {:?} is over {:?}", a.text, b.text);
+            }
+        }
+        // 画面より高い窓は Windows が縮めるので、窓でなく、いちばん下の部品の端を比べる
+        heights.push(parts.iter().map(|p| p.rect.bottom - top).max().unwrap());
+    }
+    assert!(
+        heights[1] <= heights[0],
+        "the Japanese window ends at {}, the English one at {}",
+        heights[1],
+        heights[0]
+    );
 }

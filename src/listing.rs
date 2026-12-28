@@ -180,8 +180,8 @@ mod tests {
             &windows,
         );
         assert!(text.contains("Profile 1   Work  a@example.com"), "{text}");
-        assert!(text.contains("desktop (2)  今: 2"), "{text}");
-        assert!(text.contains("デスクトップ 2  ← 今"), "{text}");
+        assert!(text.contains("デスクトップ (2)  現在: 2"), "{text}");
+        assert!(text.contains("デスクトップ 2  ← 現在"), "{text}");
         assert!(
             text.contains(
                 "0x00001234  Google Chrome  profile=Profile 1  desktop=2  aumid=Chrome.UserData.Profile1"
@@ -189,7 +189,7 @@ mod tests {
             "{text}"
         );
         assert!(
-            text.contains("profile=(profile の窓でない)  desktop=1  aumid=Chrome._crx_abc  最小化"),
+            text.contains("profile=(プロファイルのウィンドウではない)  desktop=1  aumid=Chrome._crx_abc  最小化"),
             "{text}"
         );
         let en = format_listing(

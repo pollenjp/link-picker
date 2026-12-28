@@ -474,7 +474,7 @@ mod tests {
         assert!(en.contains("Saved choice: none"), "{en}");
         let (_, ja, _) = run_with(&f, &["list"], Lang::Ja);
         assert!(ja.starts_with("設定"), "{ja}");
-        assert!(ja.contains("控え: なし"), "{ja}");
+        assert!(ja.contains("前回の選択: なし"), "{ja}");
         let (_, en, _) = run_with(&f, &["check", "registered=on"], Lang::En);
         assert_eq!(
             en,
@@ -483,7 +483,7 @@ mod tests {
         let (_, ja, _) = run_with(&f, &["check", "registered=on"], Lang::Ja);
         assert_eq!(
             ja,
-            "registered: 違う: 今は off、欲しいのは on。登録していません\n"
+            "registered: 不一致: 現在は off、指定は on。登録されていません\n"
         );
         let (_, ja, _) = run_with(&f, &["set", "remember-last", "off"], Lang::Ja);
         assert_eq!(ja, "remember-last: off にしました\n");
