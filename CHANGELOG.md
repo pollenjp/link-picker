@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.1.5 — 2026-12-28
+
+Brings up the window that picks a browser with its Open button under the mouse cursor, so that one more click opens the
+link.
+
+- **Open button under the cursor.** When the browser and profile that come selected are the ones you want, click again
+  where you clicked the link, and it opens. The window opens up and to the left of the cursor. Where there is no room
+  for that, as toward the left and the top of the screen, link-picker moves the cursor onto the button instead.
+- **A double click does not open the link before you choose.** As the window comes up, its buttons ignore the mouse for
+  a moment (less than 0.5 seconds, with the default double-click speed of Windows). `Enter` and the other keys work at
+  once.
+- **New setting `open-button-at-cursor`** (`on` by default), also a check box in the settings window. With
+  `link-picker --settings set open-button-at-cursor off`, the window comes up around the cursor as before, and
+  link-picker never moves the cursor.
+- **Settings window.** The section "Last choice" is now "Picker window" (in Japanese, 「前の選択」 is now 「選ぶ窓」), and
+  holds the new check box, too.
+- **Fixes.** Near the edge between two screens of different scales, the window no longer comes up in the size for the
+  other screen. It also keeps its usual size when the app that opens the link asks for a maximized window.
+
 ## 0.1.4 — 2026-12-27
 
 Updates the animated picker README SVGs and English/Japanese documentation to reflect the modernized picker popup UI.
