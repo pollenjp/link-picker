@@ -117,7 +117,7 @@ pub fn desktop_row_key_badge(row: &DesktopRow, desktops: &[Desktop]) -> Option<S
 /// 現在のデスクトップ行に添える小ピルの文言。
 pub fn current_desktop_badge(lang: Lang) -> &'static str {
     match lang {
-        Lang::Ja => "いま",
+        Lang::Ja => "現在",
         Lang::En => "Now",
     }
 }
@@ -288,7 +288,7 @@ mod tests {
         assert_eq!(desktop_row_title(&row_cur, &desktops, Lang::Ja), "Dev");
         assert_eq!(
             desktop_row_title(&row_unknown, &desktops, Lang::Ja),
-            "この desktop"
+            "このデスクトップ"
         );
         assert_eq!(
             desktop_row_title(&row_unknown, &desktops, Lang::En),
@@ -300,7 +300,7 @@ mod tests {
         );
         assert_eq!(desktop_row_key_badge(&row_unknown, &desktops), None);
         assert_eq!(desktop_row_key_badge(&row_ten, &desktops), None);
-        assert_eq!(current_desktop_badge(Lang::Ja), "いま");
+        assert_eq!(current_desktop_badge(Lang::Ja), "現在");
         assert_eq!(current_desktop_badge(Lang::En), "Now");
     }
 

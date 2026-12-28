@@ -1227,23 +1227,6 @@ impl Renderer {
 
     unsafe fn draw_footer(&self, target: &TargetResources, layout: &Layout, state: &ViewState<'_>) {
         let p = &state.palette;
-        let hints: &[(&[&str], &str)] = match state.lang {
-            Lang::Ja => &[
-                (&["↑↓"], "選ぶ"),
-                (&["Tab", "←→"], "列"),
-                (&["1-9"], "番号"),
-                (&["Enter"], "開く"),
-                (&["Esc"], "やめる"),
-            ],
-            Lang::En => &[
-                (&["↑↓"], "Select"),
-                (&["Tab", "←→"], "List"),
-                (&["1-9"], "Row"),
-                (&["Enter"], "Open"),
-                (&["Esc"], "Cancel"),
-            ],
-        };
-
         let max_hint_x = layout.btn_cancel.left - 12.0;
         let cy = (layout.footer.top + layout.footer.bottom) * 0.5;
         let kbd_h = 19.0;
@@ -1251,7 +1234,7 @@ impl Renderer {
         let mut x = layout.footer.left;
 
         unsafe {
-            for (keys, label) in hints {
+            for (keys, label) in footer_hints(state.lang) {
                 // グループ幅を先に見積もり、ボタンと重なるならそこで打ち切る
                 let mut group_w = 0.0f32;
                 let mut key_widths = [0.0f32; 2];
@@ -1304,7 +1287,7 @@ impl Renderer {
                 x += label_w + 11.0;
             }
 
-            // セカンダリボタン (やめる / Cancel)
+            // セカンダリボタン (キャンセル / Cancel)
             let t = text::texts(state.lang);
             let cancel_pressed = state.pressed == Some(HitTarget::CancelButton)
                 && state.hovered == Some(HitTarget::CancelButton);
@@ -1360,6 +1343,26 @@ impl Renderer {
                 p.accent_text,
             );
         }
+    }
+}
+
+/// 下の案内: キーと、そのキーですること。
+fn footer_hints(lang: Lang) -> &'static [(&'static [&'static str], &'static str)] {
+    match lang {
+        Lang::Ja => &[
+            (&["↑↓"], "選ぶ"),
+            (&["Tab", "←→"], "列"),
+            (&["1-9"], "番号"),
+            (&["Enter"], "開く"),
+            (&["Esc"], "キャンセル"),
+        ],
+        Lang::En => &[
+            (&["↑↓"], "Select"),
+            (&["Tab", "←→"], "List"),
+            (&["1-9"], "Row"),
+            (&["Enter"], "Open"),
+            (&["Esc"], "Cancel"),
+        ],
     }
 }
 
@@ -1702,6 +1705,34 @@ mod tests {
                     let what = format!("{dpi} DPI, {rows} rows: ({x}, {y}) in {button:?}");
                     assert_eq!(hit, Some(HitTarget::OkButton), "{what}");
                 }
+            }
+        }
+    }
+
+    /// `draw_footer` は、ボタンに重なる案内から後ろを黙って省く。どちらの言語でも、1 つも省かれず、ボタンの字も枠に収まる。
+    #[test]
+    fn the_footer_fits_in_both_languages() {
+        for lang in [Lang::En, Lang::Ja] {
+            let r = Renderer::new(lang).unwrap();
+            // SAFETY: 字の幅を測るだけ。
+            let width = |fmt: &IDWriteTextFormat, text: &str| unsafe {
+                measure_text_width(&r.dwrite, fmt, text)
+            };
+            let layout = Layout::compute(DEFAULT_WIDTH_DIP, MIN_HEIGHT_DIP);
+            let limit = layout.btn_cancel.left - 12.0;
+            let mut x = layout.footer.left;
+            for (keys, label) in footer_hints(lang) {
+                for key in *keys {
+                    x += (width(&r.fmt_kbd, key) + 10.0).max(20.0) + 3.0;
+                }
+                x += width(&r.fmt_hint, label) + 2.0;
+                assert!(x <= limit, "{lang:?}: {label} ends at {x}, past {limit}");
+                x += 11.0;
+            }
+            let t = text::texts(lang);
+            for label in [t.ok, t.cancel] {
+                let w = width(&r.fmt_btn, label);
+                assert!(w + 12.0 <= BTN_W, "{lang:?}: {label} is {w} wide");
             }
         }
     }

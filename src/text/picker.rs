@@ -36,10 +36,10 @@ pub const PICKER_EN: PickerText = PickerText {
 pub const PICKER_JA: PickerText = PickerText {
     title: "リンクを開く — link-picker",
     head_browser: "開くブラウザ",
-    head_desktop: "開く desktop",
-    hint: "↑↓ 選ぶ　Tab・←→ 列を移る　数字 その番号の行を選ぶ　Enter 開く　Esc やめる",
+    head_desktop: "開くデスクトップ",
+    hint: "↑↓ 選ぶ　Tab・←→ 列を移る　数字 その番号の行を選ぶ　Enter 開く　Esc キャンセル",
     ok: "開く",
-    cancel: "やめる",
+    cancel: "キャンセル",
 };
 
 /// 選ぶ窓の字。
@@ -58,8 +58,8 @@ pub fn this_desktop(lang: Lang, name: Option<&str>) -> String {
     match (lang, name) {
         (Lang::En, Some(name)) => format!("This desktop ({name})"),
         (Lang::En, None) => "This desktop".to_string(),
-        (Lang::Ja, Some(name)) => format!("この desktop ({name})"),
-        (Lang::Ja, None) => "この desktop".to_string(),
+        (Lang::Ja, Some(name)) => format!("このデスクトップ ({name})"),
+        (Lang::Ja, None) => "このデスクトップ".to_string(),
     }
 }
 
@@ -78,7 +78,7 @@ pub fn no_browsers(lang: Lang) -> &'static str {
             "No browser to open the link in (no browser is registered under StartMenuInternet)"
         }
         Lang::Ja => {
-            "開けるブラウザが見つかりません (StartMenuInternet に載ったブラウザがありません)"
+            "開けるブラウザが見つかりません (StartMenuInternet に登録されたブラウザがありません)"
         }
     }
 }
@@ -87,7 +87,7 @@ pub fn no_browsers(lang: Lang) -> &'static str {
 pub fn window_failed(lang: Lang, error: &str) -> String {
     match lang {
         Lang::En => format!("Cannot make the window: {error}"),
-        Lang::Ja => format!("選ぶ窓を作れません: {error}"),
+        Lang::Ja => format!("選択ウィンドウを開けません: {error}"),
     }
 }
 
@@ -95,7 +95,7 @@ pub fn window_failed(lang: Lang, error: &str) -> String {
 pub fn no_desktop_api(lang: Lang) -> &'static str {
     match lang {
         Lang::En => "The virtual desktop API is not available: cannot switch to another desktop",
-        Lang::Ja => "仮想デスクトップの API を使えないので、ほかの desktop へ移れません",
+        Lang::Ja => "仮想デスクトップの API を使えないため、ほかのデスクトップに切り替えられません",
     }
 }
 
@@ -103,7 +103,7 @@ pub fn no_desktop_api(lang: Lang) -> &'static str {
 pub fn cannot_move_window(lang: Lang, desktop: &str, error: &str) -> String {
     match lang {
         Lang::En => format!("Cannot move the window to {desktop}: {error}"),
-        Lang::Ja => format!("選ぶ窓を{desktop}へ動かせません: {error}"),
+        Lang::Ja => format!("選択ウィンドウを{desktop}へ移動できません: {error}"),
     }
 }
 
@@ -111,7 +111,7 @@ pub fn cannot_move_window(lang: Lang, desktop: &str, error: &str) -> String {
 pub fn could_not_switch(lang: Lang, desktop: &str) -> String {
     match lang {
         Lang::En => format!("Could not switch to {desktop}"),
-        Lang::Ja => format!("{desktop}へ移れませんでした"),
+        Lang::Ja => format!("{desktop}に切り替えられませんでした"),
     }
 }
 
@@ -119,7 +119,7 @@ pub fn could_not_switch(lang: Lang, desktop: &str) -> String {
 pub fn cannot_start(lang: Lang, browser: &str, error: &str) -> String {
     match lang {
         Lang::En => format!("Cannot start {browser}: {error}"),
-        Lang::Ja => format!("{browser} を起こせません: {error}"),
+        Lang::Ja => format!("{browser} を起動できません: {error}"),
     }
 }
 
@@ -137,23 +137,23 @@ mod tests {
         );
         assert_eq!(
             this_desktop(Lang::Ja, Some("デスクトップ 2")),
-            "この desktop (デスクトップ 2)"
+            "このデスクトップ (デスクトップ 2)"
         );
-        assert_eq!(this_desktop(Lang::Ja, None), "この desktop");
+        assert_eq!(this_desktop(Lang::Ja, None), "このデスクトップ");
         assert_eq!(this_desktop(Lang::En, None), "This desktop");
     }
 
     #[test]
-    fn picker_texts_ja_are_the_old_ones() {
+    fn picker_texts_ja() {
         let t = texts(Lang::Ja);
         assert_eq!(t.title, "リンクを開く — link-picker");
         assert_eq!(t.head_browser, "開くブラウザ");
-        assert_eq!(t.head_desktop, "開く desktop");
+        assert_eq!(t.head_desktop, "開くデスクトップ");
         assert_eq!(
             t.hint,
-            "↑↓ 選ぶ　Tab・←→ 列を移る　数字 その番号の行を選ぶ　Enter 開く　Esc やめる"
+            "↑↓ 選ぶ　Tab・←→ 列を移る　数字 その番号の行を選ぶ　Enter 開く　Esc キャンセル"
         );
-        assert_eq!((t.ok, t.cancel), ("開く", "やめる"));
+        assert_eq!((t.ok, t.cancel), ("開く", "キャンセル"));
     }
 
     #[test]

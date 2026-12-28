@@ -66,13 +66,13 @@ pub const HISTORY_EN: HistoryWindowText = HistoryWindowText {
 /// 日本語の履歴ウィンドウ。
 pub const HISTORY_JA: HistoryWindowText = HistoryWindowText {
     title: "履歴 — link-picker",
-    filter_placeholder: "URL・ブラウザ・profile・desktop で絞り込み (Ctrl+F)",
+    filter_placeholder: "URL・ブラウザ・プロファイル・デスクトップで絞り込み (Ctrl+F)",
     col_time: "時刻",
-    col_browser: "ブラウザ・profile",
+    col_browser: "ブラウザ・プロファイル",
     col_url: "URL",
-    hint: "Enter: 選んで開き直す　Shift+Enter: 元の profile で開く　Ctrl+C: コピー　Ctrl+F: 絞り込み　Del: 削除　Esc: 閉じる",
+    hint: "Enter: 選んで開き直す　Shift+Enter: 元のプロファイルで開く　Ctrl+C: コピー　Ctrl+F: 絞り込み　Del: 削除　Esc: 閉じる",
     reopen_pick: "選んで開き直す",
-    reopen_same: "元の profile で開く",
+    reopen_same: "元のプロファイルで開く",
     copy_url: "URL をコピー",
     delete: "削除",
     clear_all: "すべて消去",
@@ -152,7 +152,7 @@ pub fn tray_tooltip(lang: Lang, hotkey: HotkeySetting, conflict: bool) -> String
         }
         (Lang::Ja, HotkeySetting::Key(hk), true) => {
             format!(
-                "Link Picker — {} は他アプリと衝突しています",
+                "Link Picker — {} は他のアプリと競合しています",
                 hk.canonical()
             )
         }
@@ -175,6 +175,6 @@ mod tests {
             "履歴を開く"
         );
         assert!(tray_tooltip(Lang::En, hk, true).contains("in use"));
-        assert!(tray_tooltip(Lang::Ja, hk, true).contains("衝突"));
+        assert!(tray_tooltip(Lang::Ja, hk, true).contains("競合"));
     }
 }

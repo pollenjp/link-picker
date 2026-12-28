@@ -416,7 +416,7 @@ mod tests {
         assert_eq!(
             labels,
             [
-                "2  この desktop (デスクトップ 2)",
+                "2  このデスクトップ (デスクトップ 2)",
                 "1  デスクトップ 1",
                 "3  デスクトップ 3"
             ]
@@ -456,7 +456,7 @@ mod tests {
     fn no_desktops_gives_single_row() {
         let rows = desktop_rows(&[], None, Lang::Ja);
         assert_eq!(rows.len(), 1);
-        assert_eq!(rows[0].label, "この desktop");
+        assert_eq!(rows[0].label, "このデスクトップ");
         assert_eq!(rows[0].desktop, None);
         assert!(rows[0].is_current);
     }
