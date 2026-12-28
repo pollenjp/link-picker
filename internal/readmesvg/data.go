@@ -88,10 +88,10 @@ var PickerTexts = map[string]PickerText{
 	"ja": {
 		Title:       "リンクを開く — link-picker",
 		HeadBrowser: "開くブラウザ",
-		HeadDesktop: "開く desktop",
-		Hint:        "↑↓ 選ぶ　Tab・←→ 列を移る　数字 その番号の行を選ぶ　Enter 開く　Esc やめる",
+		HeadDesktop: "開くデスクトップ",
+		Hint:        "↑↓ 選ぶ　Tab・←→ 列を移る　数字 その番号の行を選ぶ　Enter 開く　Esc キャンセル",
 		OK:          "開く",
-		Cancel:      "やめる",
+		Cancel:      "キャンセル",
 	},
 }
 
@@ -108,8 +108,8 @@ type pickerHintGroup struct {
 }
 
 var (
-	thisDesktop         = map[string]string{"en": "This desktop", "ja": "この desktop"}
-	currentDesktopBadge = map[string]string{"en": "Now", "ja": "いま"}
+	thisDesktop         = map[string]string{"en": "This desktop", "ja": "このデスクトップ"}
+	currentDesktopBadge = map[string]string{"en": "Now", "ja": "現在"}
 	desktopLabel        = map[string]string{"en": "Desktop %d", "ja": "デスクトップ %d"}
 	desktopFmt          = map[string]string{"en": "Desktop {}", "ja": "デスクトップ {}"}
 	countFmt            = map[string]string{"en": "%d", "ja": "%d 件"}
@@ -130,7 +130,7 @@ var (
 			{keys: []string{"Tab", "←→"}, label: "列"},
 			{keys: []string{"1-9"}, label: "番号"},
 			{keys: []string{"Enter"}, label: "開く"},
-			{keys: []string{"Esc"}, label: "やめる"},
+			{keys: []string{"Esc"}, label: "キャンセル"},
 		},
 	}
 )
@@ -206,15 +206,15 @@ var WindowTexts = map[string]WindowText{
 		GroupRegistration: "登録",
 		OpenDefaultApps:   "既定のアプリの設定を開く",
 		RegisterAgain:     "登録し直す",
-		Unregister:        "登録を外す",
+		Unregister:        "登録を解除する",
 		GroupLanguage:     "言語",
-		LanguageLabel:     "窓とコマンドの言葉",
-		GroupPicker:       "選ぶ窓",
-		RememberLast:      "前に開いたブラウザと profile を選んでおく",
-		ForgetLast:        "控えを消す",
-		OpenButton:        "「開く」ボタンの上にマウスカーソルが来るように出す (もう一度クリックで開けます)",
-		GroupRows:         "ブラウザと profile",
-		RowsNote:          "チェックを外した行は、選ぶ窓に出しません。",
+		LanguageLabel:     "ウィンドウとコマンドの表示言語",
+		GroupPicker:       "選択ウィンドウ",
+		RememberLast:      "前回使ったブラウザとプロファイルを選んでおく",
+		ForgetLast:        "前回の選択を消去",
+		OpenButton:        "「開く」ボタンの上にマウスカーソルが来るように表示する (もう一度クリックで開けます)",
+		GroupRows:         "ブラウザとプロファイル",
+		RowsNote:          "チェックを外した行は、選択ウィンドウに表示されません。",
 		Up:                "上へ",
 		Down:              "下へ",
 		ResetOrder:        "元の並びに戻す",
@@ -223,12 +223,12 @@ var WindowTexts = map[string]WindowText{
 		History:           "開いた URL の履歴を記録する",
 		HotkeyLabel:       "履歴を開くショートカット",
 		Apply:             "適用",
-		Disable:           "無効",
+		Disable:           "無効にする",
 		LimitLabel:        "保存件数上限",
 		OpenHistory:       "履歴を開く",
 		ClearHistory:      "履歴を消去",
-		GroupStart:        "スタートメニューと置き場所",
-		StartMenu:         "スタートメニューに Link Picker (この設定の窓) を置く",
+		GroupStart:        "スタートメニューとファイルの場所",
+		StartMenu:         "スタートメニューに Link Picker (この設定ウィンドウ) を追加する",
 		OpenFolder:        "フォルダを開く",
 		Close:             "閉じる",
 	},
@@ -258,12 +258,12 @@ var settingsLines = map[string]SettingsLines{
 		SetTo:          "{}: set to {}",
 	},
 	"ja": {
-		RegisteredFmt:  "ブラウザとして: {}",
-		RegisteredBody: "この exe で登録してあります",
+		RegisteredFmt:  "ブラウザとしての登録: {}",
+		RegisteredBody: "この exe で登録済み",
 		Default:        "既定のブラウザ: Link Picker (http・https)",
-		Saved:          "控え: {}",
+		Saved:          "前回: {}",
 		HistoryCount:   "現在の件数: {} 件",
-		Version:        "版 {} · {}",
+		Version:        "バージョン {} · {}",
 		SameAsWindows:  "Windows の表示言語に合わせる ({})",
 		SetTo:          "{}: {} にしました",
 	},
@@ -320,26 +320,27 @@ var pickSceneTexts = map[string]PickSceneText{
 		Tab: "Example Domain",
 	},
 	"ja": {
-		Title: "link-picker: 選んだ profile と desktop でリンクを開く",
-		Desc: "アニメーション: desktop 2 のチャットの app で https://example.com/ のリンクを押すと、上部に URL を強調表示した " +
-			"link-picker の選ぶ窓が同じ desktop に出て、「開く」ボタンがカーソルの下に来る。左の列「開くブラウザ」には丸型アバターとブラウザバッジ付きの " +
-			"profile カード (1 仕事・Google Chrome、2 個人・Google Chrome、3 試験・Microsoft Edge)、右の列「開く desktop」には " +
-			"desktop のカードが並び、「いま」の印が付いたデスクトップ 2 が先頭で選ばれている。↓ キーで 2 の個人 (Google Chrome) に移り、" +
-			"Enter か、その場のクリックで開くと、個人の profile の Chrome の窓が desktop 2 の手前に開く。画面の下の帯には desktop 1〜3 が並び、" +
-			"desktop 1 にも Chrome の窓があるが、今の desktop は初めから終わりまで 2 のまま。",
+		Title: "link-picker: 選んだプロファイルとデスクトップでリンクを開く",
+		Desc: "アニメーション: デスクトップ 2 のチャットアプリで https://example.com/ のリンクをクリックすると、link-picker の選択ウィンドウが" +
+			"同じデスクトップに表示され、「開く」ボタンがカーソルの下に来る。上部には URL が強調表示される。左の列「開くブラウザ」には、丸いアバターと" +
+			"ブラウザのバッジが付いたプロファイルのカード (1 仕事・Google Chrome、2 個人・Google Chrome、3 テスト・Microsoft Edge)、" +
+			"右の列「開くデスクトップ」にはデスクトップのカードが並び、「現在」のバッジが付いたデスクトップ 2 が先頭で選ばれている。" +
+			"↓ キーで 2 の個人 (Google Chrome) に移り、Enter か、その場のクリックで開くと、個人のプロファイルの Chrome のウィンドウが" +
+			"デスクトップ 2 の前面に開く。画面の下の帯にはデスクトップ 1〜3 が並び、デスクトップ 1 にも Chrome のウィンドウがあるが、" +
+			"現在のデスクトップは最初から最後まで 2 のまま。",
 		App:      "チャット",
 		Channels: [2]string{"# 全体", "# 雑談"},
 		Msg1:     Message{Who: "Alex", When: "9:41", Body: "更新、見ました？"},
 		Msg2:     Message{Who: "Sam", When: "9:42", Body: "このページです:"},
 		Compose:  "# 全体 へのメッセージ",
-		Profiles: [3]string{"仕事", "個人", "試験"},
+		Profiles: [3]string{"仕事", "個人", "テスト"},
 		Emails:   [3]string{"alex@example.com", "", ""},
 		Chip:     [2]string{"個", "個人"},
 		Steps: [4]string{
-			"desktop 2 の app でリンクを押す",
-			"同じ desktop に選ぶ窓が出て、「開く」がカーソルの下に来る",
-			"↑↓ で profile、Tab で desktop を選び、Enter かクリックで開く",
-			"選んだ profile の Chrome が、今の desktop 2 に開く",
+			"デスクトップ 2 のアプリでリンクをクリックする",
+			"同じデスクトップに選択ウィンドウが開き、「開く」がカーソルの下に来る",
+			"↑↓ でプロファイル、Tab でデスクトップを選び、Enter かクリックで開く",
+			"選んだプロファイルの Chrome が、現在のデスクトップ 2 に開く",
 		},
 		Tab: "Example Domain",
 	},
@@ -372,17 +373,17 @@ var settingsSceneTexts = map[string]SettingsSceneText{
 		},
 	},
 	"ja": {
-		Title: "link-picker の設定の窓",
-		Desc: "アニメーション: link-picker の設定の窓 (日本語)。節は 登録 (この exe で登録してあり、既定のブラウザは " +
-			"Link Picker)・言語・選ぶ窓 (前に開いたブラウザと profile を選んでおく・「開く」ボタンの上にマウスカーソルが" +
-			"来るように出す)・ブラウザと profile (Google Chrome · 仕事、Google Chrome · 個人、Microsoft Edge · 試験。" +
-			"それぞれにチェックボックス)・履歴とトレイ・スタートメニューと置き場所。Microsoft Edge · 試験 のチェックを" +
-			"外すと、選ぶ窓にその行が出なくなる。続けて言語で English を選ぶと、窓の字がすぐ英語に替わる。",
-		Profiles: [3]string{"仕事", "個人", "試験"},
+		Title: "link-picker の設定ウィンドウ",
+		Desc: "アニメーション: link-picker の設定ウィンドウ (日本語)。項目は、登録 (この exe で登録済みで、既定のブラウザは " +
+			"Link Picker)・言語・選択ウィンドウ (前回使ったブラウザとプロファイルを選んでおく・「開く」ボタンの上にマウスカーソルが" +
+			"来るように表示する)・ブラウザとプロファイル (Google Chrome · 仕事、Google Chrome · 個人、Microsoft Edge · テスト。" +
+			"それぞれにチェックボックス)・履歴とトレイ・スタートメニューとファイルの場所。Microsoft Edge · テスト のチェックを" +
+			"外すと、選択ウィンドウにその行が表示されなくなる。続けて言語で English を選ぶと、ウィンドウの表示がすぐに英語に切り替わる。",
+		Profiles: [3]string{"仕事", "個人", "テスト"},
 		Saved:    "Google Chrome · 個人",
 		Steps: [2]string{
-			"行のチェックを外すと、選ぶ窓にその行が出なくなる",
-			"言語を選ぶと、窓の字がすぐ替わる",
+			"行のチェックを外すと、選択ウィンドウにその行が表示されなくなる",
+			"言語を選ぶと、ウィンドウの表示がすぐに切り替わる",
 		},
 	},
 }

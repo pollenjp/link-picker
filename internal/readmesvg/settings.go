@@ -65,7 +65,7 @@ func sText(x, y float64, s string) string {
 
 // The widths, at 12 px in the fonts of Windows, of the two texts that share the first row of the picker window's group
 // (remember-last and the saved choice). The picture keeps them, so that the row fits in the wider fonts of other systems.
-var sPickerRowWidths = map[string][2]float64{"en": {226, 175}, "ja": {194, 142}}
+var sPickerRowWidths = map[string][2]float64{"en": {226, 175}, "ja": {208, 145}}
 
 // sFitted draws a line of text as wide as width12 (at 12 px) in any font.
 func sFitted(x, y float64, s string, width12 float64) string {
