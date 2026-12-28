@@ -123,7 +123,11 @@ jobs:
         with:
           persist-credentials: false
 
+      # OTLP と診断バッチの外部テレメトリを遮断する (with: diagnostic-endpoint: "" は default: "-" で上書きされるため step の env で渡す)
       - uses: DeterminateSystems/nix-installer-action@ef8a148080ab6020fd15196c2084a2eea5ff2d25 # v22
+        env:
+          OTEL_SDK_DISABLED: "true"
+          INPUT_DIAGNOSTIC-ENDPOINT: ""
 
       # nix/flake.lock の pin が公開から 7 日以上か (素の nix flake update で先端に飛んだら止める)
       - name: flake.lock の猶予
